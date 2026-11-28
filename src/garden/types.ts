@@ -2,13 +2,17 @@ export type QualityPreset = 'low' | 'medium' | 'high';
 
 export type LanternLightMode = 'auto' | 'on' | 'off';
 
+export type GardenSeason = 'spring' | 'summer' | 'autumn' | 'winter';
+
 export interface GardenSettings {
   quality: QualityPreset;
+  /** Global botanical season affecting foliage, flowers, and falling petals */
+  season: GardenSeason;
   /** Hour of day in [5.75, 18.75], default 17.33 (~17:20 golden hour) */
   timeOfDay: number;
   /** Wind strength in [0.0, 1.5], default 0.55 */
   windStrength: number;
-  /** Toggle drifting & floating sakura petals */
+  /** Toggle drifting & floating sakura petals / autumn leaves */
   showPetals: boolean;
   /** Optional light depth-of-field post-processing */
   dofEnabled: boolean;

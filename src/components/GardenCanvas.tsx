@@ -920,6 +920,10 @@ export function GardenCanvas({
 
     let lightingState = computeLightingForTime(settingsRef.current.timeOfDay);
     atmosphereRig.applyLighting(lightingState, renderer, scene, true);
+    sakuraRig.setSeason(settingsRef.current.season);
+    undergrowthRig.setSeason(settingsRef.current.season);
+    petalsRig.setSeason(settingsRef.current.season);
+    libraryManager.setSeason(settingsRef.current.season);
     syncLibraryScene();
 
     const syncAdaptiveEffects = (level: AdaptiveLevel) => {
@@ -975,6 +979,12 @@ export function GardenCanvas({
           const sunLow = Math.max(0, 1 - lightingState.elevationDeg / 45);
           gradeVignettePass.uniforms.uWarmth.value = 0.04 + sunLow * 0.08;
         }
+      }
+      if (next.season !== prev.season) {
+        sakuraRig.setSeason(next.season);
+        undergrowthRig.setSeason(next.season);
+        petalsRig.setSeason(next.season);
+        libraryManager.setSeason(next.season);
       }
       if (next.showPetals !== prev.showPetals) {
         petalsRig.setVisible(next.showPetals);
@@ -1089,7 +1099,13 @@ export function GardenCanvas({
       sakuraRig.update(elapsed, currentSettings.windStrength, _sunDir, _sunCol);
       undergrowthRig.update(elapsed, currentSettings.windStrength, _sunDir, _sunCol);
       petalsRig.update(elapsed, currentSettings.windStrength, _sunDir, _sunCol);
-      libraryManager.update(elapsed, currentSettings.timeOfDay, currentSettings.lanternMode);
+      libraryManager.update(
+        elapsed,
+        currentSettings.timeOfDay,
+        currentSettings.lanternMode,
+        currentSettings.windStrength,
+        currentSettings.season,
+      );
       atmosphereRig.updateAnimation(
         elapsed,
         currentSettings.windStrength,

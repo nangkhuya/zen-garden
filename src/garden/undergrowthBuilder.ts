@@ -3,7 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { fbm3D, mulberry32, seededRange } from './noise';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import { groundHeightAt } from './terrainMath';
-import type { QualityConfig } from './types';
+import type { GardenSeason, QualityConfig } from './types';
 import {
   generateClusteredPlants,
   generateOrganicTreeSkeleton,
@@ -14,6 +14,7 @@ import {
 export interface UndergrowthRig {
   group: THREE.Group;
   rebuild: (cfg: QualityConfig) => void;
+  setSeason: (season: GardenSeason) => void;
   update: (elapsed: number, windStrength: number, sunDir: THREE.Vector3, sunColor: THREE.Color) => void;
   dispose: () => void;
 }
@@ -434,19 +435,23 @@ export function createUndergrowthRig(
   });
   applySwayAndBacklight(treeFoliageMat, 0.012, 0.52, 0.42);
 
-  const treeFoliageCount = 780;
-  const treeFoliageMesh = new THREE.InstancedMesh(treeFoliageGeom, treeFoliageMat, treeFoliageCount);
-  treeFoliageMesh.castShadow = false;
-  treeFoliageMesh.receiveShadow = true;
+  const pineCardCount = 380;
+  const pineFoliageMesh = new THREE.InstancedMesh(treeFoliageGeom, treeFoliageMat, pineCardCount);
+  pineFoliageMesh.castShadow = false;
+  pineFoliageMesh.receiveShadow = true;
+
+  const mapleCardCount = 400;
+  const mapleFoliageMesh = new THREE.InstancedMesh(treeFoliageGeom, treeFoliageMat, mapleCardCount);
+  mapleFoliageMesh.castShadow = false;
+  mapleFoliageMesh.receiveShadow = true;
+
   {
     const rng = mulberry32(84219);
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
-    let idx = 0;
 
     // Pine cloud pads (deep evergreen)
-    const pineCards = 380;
-    for (let i = 0; i < pineCards && idx < treeFoliageCount; i++) {
+    for (let i = 0; i < pineCardCount; i++) {
       const a = pineAnchors[i % pineAnchors.length];
       dummy.position.set(
         a.x + seededRange(rng, -0.68, 0.68),
@@ -457,15 +462,19 @@ export function createUndergrowthRig(
       const s = seededRange(rng, 0.85, 1.45);
       dummy.scale.set(s * 1.35, s * 0.7, s * 1.35);
       dummy.updateMatrix();
-      treeFoliageMesh.setMatrixAt(idx, dummy.matrix);
+      pineFoliageMesh.setMatrixAt(i, dummy.matrix);
       color.setHex(0x21391d).offsetHSL(seededRange(rng, -0.02, 0.02), seededRange(rng, -0.05, 0.05), seededRange(rng, -0.04, 0.06));
-      treeFoliageMesh.setColorAt(idx, color);
-      idx++;
+      pineFoliageMesh.setColorAt(i, color);
     }
+    pineFoliageMesh.count = pineCardCount;
+    pineFoliageMesh.instanceMatrix.needsUpdate = true;
+    if (pineFoliageMesh.instanceColor) pineFoliageMesh.instanceColor.needsUpdate = true;
+    pineFoliageMesh.computeBoundingSphere();
+    group.add(pineFoliageMesh);
 
-    // Japanese maple foliage (warm backlit chartreuse-green)
-    while (idx < treeFoliageCount) {
-      const a = mapleAnchors[idx % mapleAnchors.length];
+    // Japanese maple foliage (matrices fixed, seasonal colors updated on season change)
+    for (let i = 0; i < mapleCardCount; i++) {
+      const a = mapleAnchors[i % mapleAnchors.length];
       dummy.position.set(
         a.x + seededRange(rng, -0.55, 0.55),
         a.y + seededRange(rng, -0.25, 0.35),
@@ -475,17 +484,15 @@ export function createUndergrowthRig(
       const s = seededRange(rng, 0.7, 1.28);
       dummy.scale.set(s, s * seededRange(rng, 0.85, 1.1), s);
       dummy.updateMatrix();
-      treeFoliageMesh.setMatrixAt(idx, dummy.matrix);
+      mapleFoliageMesh.setMatrixAt(i, dummy.matrix);
       color.setHex(0x709934).offsetHSL(seededRange(rng, -0.03, 0.02), seededRange(rng, -0.05, 0.06), seededRange(rng, -0.06, 0.08));
-      treeFoliageMesh.setColorAt(idx, color);
-      idx++;
+      mapleFoliageMesh.setColorAt(i, color);
     }
-
-    treeFoliageMesh.count = idx;
-    treeFoliageMesh.instanceMatrix.needsUpdate = true;
-    if (treeFoliageMesh.instanceColor) treeFoliageMesh.instanceColor.needsUpdate = true;
-    treeFoliageMesh.computeBoundingSphere();
-    group.add(treeFoliageMesh);
+    mapleFoliageMesh.count = mapleCardCount;
+    mapleFoliageMesh.instanceMatrix.needsUpdate = true;
+    if (mapleFoliageMesh.instanceColor) mapleFoliageMesh.instanceColor.needsUpdate = true;
+    mapleFoliageMesh.computeBoundingSphere();
+    group.add(mapleFoliageMesh);
   }
 
   // --- Dynamic Quality-Scaled Undergrowth Meshes ---
@@ -688,7 +695,139 @@ export function createUndergrowthRig(
     group.add(fernMesh, azaleaLeafMesh, azaleaFlowerMesh, grassMesh, mossPatchMesh);
   };
 
+  let currentSeason: GardenSeason = 'spring';
+
+  const applySeasonToUndergrowth = (season: GardenSeason) => {
+    currentSeason = season;
+    const color = new THREE.Color();
+
+    // 1. Japanese maples: green (spring/summer) -> vivid scarlet/crimson (autumn) -> leafless (winter)
+    if (season === 'winter') {
+      mapleFoliageMesh.visible = false;
+    } else {
+      mapleFoliageMesh.visible = true;
+      const maplePalette =
+        season === 'spring'
+          ? [0x709934, 0x82ab42, 0x628c2f]
+          : season === 'summer'
+            ? [0x3d682a, 0x4b7934, 0x325923]
+            : [0xc62d21, 0xde4f22, 0xa81f1b, 0xe48324];
+      const mRng = mulberry32(91147);
+      for (let i = 0; i < mapleCardCount; i++) {
+        const hex = maplePalette[Math.floor(mRng() * maplePalette.length)];
+        color
+          .setHex(hex)
+          .offsetHSL(
+            seededRange(mRng, -0.025, 0.025),
+            seededRange(mRng, -0.05, 0.05),
+            seededRange(mRng, -0.06, 0.06),
+          );
+        mapleFoliageMesh.setColorAt(i, color);
+      }
+      if (mapleFoliageMesh.instanceColor) mapleFoliageMesh.instanceColor.needsUpdate = true;
+    }
+
+    // 2. Azaleas: spring blossoms only; foliage remains evergreen
+    if (azaleaFlowerMesh) {
+      azaleaFlowerMesh.visible = season === 'spring';
+    }
+    if (azaleaLeafMesh) {
+      const aRng = mulberry32(92147);
+      const baseHex = season === 'winter' ? 0x20371c : season === 'autumn' ? 0x2b4621 : 0x284321;
+      for (let i = 0; i < azaleaLeafMesh.count; i++) {
+        color
+          .setHex(baseHex)
+          .offsetHSL(
+            seededRange(aRng, -0.02, 0.02),
+            seededRange(aRng, -0.05, 0.05),
+            seededRange(aRng, -0.06, 0.06),
+          );
+        azaleaLeafMesh.setColorAt(i, color);
+      }
+      if (azaleaLeafMesh.instanceColor) azaleaLeafMesh.instanceColor.needsUpdate = true;
+    }
+
+    // 3. Ferns, grass tufts, and moss cushions shift softly with season
+    if (fernMesh) {
+      const fRng = mulberry32(93147);
+      const fernHex =
+        season === 'spring'
+          ? 0x8aa862
+          : season === 'summer'
+            ? 0x6f9648
+            : season === 'autumn'
+              ? 0x8e8842
+              : 0x686436;
+      for (let i = 0; i < fernMesh.count; i++) {
+        color
+          .setHex(fernHex)
+          .offsetHSL(
+            seededRange(fRng, -0.03, 0.02),
+            seededRange(fRng, -0.05, 0.05),
+            seededRange(fRng, -0.08, 0.07),
+          );
+        fernMesh.setColorAt(i, color);
+      }
+      if (fernMesh.instanceColor) fernMesh.instanceColor.needsUpdate = true;
+    }
+
+    if (grassMesh) {
+      const gRng = mulberry32(94147);
+      const gHexA =
+        season === 'spring'
+          ? 0x557331
+          : season === 'summer'
+            ? 0x456529
+            : season === 'autumn'
+              ? 0x8b813c
+              : 0x7a6d43;
+      const gHexB =
+        season === 'spring'
+          ? 0x46642a
+          : season === 'summer'
+            ? 0x3b5823
+            : season === 'autumn'
+              ? 0x766c34
+              : 0x6a5e3b;
+      for (let i = 0; i < grassMesh.count; i++) {
+        color
+          .setHex(i % 3 === 0 ? gHexA : gHexB)
+          .offsetHSL(
+            seededRange(gRng, -0.03, 0.03),
+            seededRange(gRng, -0.06, 0.06),
+            seededRange(gRng, -0.08, 0.08),
+          );
+        grassMesh.setColorAt(i, color);
+      }
+      if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+    }
+
+    if (mossPatchMesh) {
+      const mpRng = mulberry32(95147);
+      const mpHex =
+        season === 'spring'
+          ? 0x76984a
+          : season === 'summer'
+            ? 0x62853e
+            : season === 'autumn'
+              ? 0x6c843d
+              : 0x566f37;
+      for (let i = 0; i < mossPatchMesh.count; i++) {
+        color
+          .setHex(mpHex)
+          .offsetHSL(
+            seededRange(mpRng, -0.02, 0.02),
+            seededRange(mpRng, -0.05, 0.05),
+            seededRange(mpRng, -0.06, 0.06),
+          );
+        mossPatchMesh.setColorAt(i, color);
+      }
+      if (mossPatchMesh.instanceColor) mossPatchMesh.instanceColor.needsUpdate = true;
+    }
+  };
+
   populateDynamicUndergrowth(initialConfig);
+  applySeasonToUndergrowth(currentSeason);
 
   return {
     group,
@@ -700,6 +839,10 @@ export function createUndergrowthRig(
       grassMesh.dispose();
       mossPatchMesh.dispose();
       populateDynamicUndergrowth(cfg);
+      applySeasonToUndergrowth(currentSeason);
+    },
+    setSeason: (season: GardenSeason) => {
+      applySeasonToUndergrowth(season);
     },
     update: (
       elapsed: number,
@@ -718,7 +861,8 @@ export function createUndergrowthRig(
       azaleaFlowerMesh.dispose();
       grassMesh.dispose();
       mossPatchMesh.dispose();
-      treeFoliageMesh.dispose();
+      pineFoliageMesh.dispose();
+      mapleFoliageMesh.dispose();
       for (const m of treeMeshes) {
         group.remove(m);
       }

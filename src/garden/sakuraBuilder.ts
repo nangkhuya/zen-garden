@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm3D, mulberry32, seededRange } from './noise';
 import type { ProceduralTexturePack } from './proceduralTextures';
+import type { GardenSeason } from './types';
 import { generateOrganicTreeSkeleton, type BlossomAnchor, type BranchSegment } from './vegetationMath';
 
 export interface SakuraRig {
   group: THREE.Group;
   rebuild: (blossomCount: number) => void;
+  setSeason: (season: GardenSeason) => void;
   update: (elapsed: number, windStrength: number, sunDir: THREE.Vector3, sunColor: THREE.Color) => void;
   dispose: () => void;
 }
@@ -380,13 +382,63 @@ export function createSakuraRig(
   };
 
   let blossomMesh: THREE.InstancedMesh;
+  let currentCount = initialBlossomCount;
+  let currentSeason: GardenSeason = 'spring';
+
+  const applySeasonToSakura = (season: GardenSeason) => {
+    currentSeason = season;
+    if (!blossomMesh) return;
+
+    if (season === 'winter') {
+      blossomMesh.visible = false;
+      return;
+    }
+
+    blossomMesh.visible = true;
+    const targetMap =
+      season === 'spring' ? textures.sakuraBlossomMap : textures.foliageClusterMap;
+    if (blossomMat.map !== targetMap) {
+      blossomMat.map = targetMap;
+      blossomMat.needsUpdate = true;
+    }
+
+    const activeCount =
+      season === 'spring'
+        ? currentCount
+        : season === 'summer'
+          ? Math.floor(currentCount * 0.85)
+          : Math.floor(currentCount * 0.7);
+    blossomMesh.count = Math.min(currentCount, activeCount);
+
+    const palette =
+      season === 'spring'
+        ? [0xfceef1, 0xf9d8e1, 0xf5c2d1, 0xfff7f6, 0xf3ccd7]
+        : season === 'summer'
+          ? [0x3d682a, 0x4b7934, 0x345b23, 0x57863d]
+          : [0xb45c2a, 0xc97b34, 0x9c4822, 0xd8993b];
+
+    const rng = mulberry32(99103);
+    const color = new THREE.Color();
+    for (let i = 0; i < blossomMesh.count; i++) {
+      const hex = palette[Math.floor(rng() * palette.length)];
+      color.setHex(hex).offsetHSL(
+        seededRange(rng, -0.015, 0.015),
+        seededRange(rng, -0.04, 0.04),
+        seededRange(rng, -0.05, 0.04),
+      );
+      blossomMesh.setColorAt(i, color);
+    }
+    if (blossomMesh.instanceColor) blossomMesh.instanceColor.needsUpdate = true;
+  };
 
   const buildBlossoms = (count: number) => {
+    currentCount = count;
     blossomMesh = new THREE.InstancedMesh(clusterGeom, blossomMat, count);
     blossomMesh.castShadow = false;
     blossomMesh.receiveShadow = true;
     populateBlossoms(blossomMesh, allAnchors, count);
     group.add(blossomMesh);
+    applySeasonToSakura(currentSeason);
   };
 
   buildBlossoms(initialBlossomCount);
@@ -397,6 +449,9 @@ export function createSakuraRig(
       group.remove(blossomMesh);
       blossomMesh.dispose();
       buildBlossoms(blossomCount);
+    },
+    setSeason: (season: GardenSeason) => {
+      applySeasonToSakura(season);
     },
     update: (
       elapsed: number,

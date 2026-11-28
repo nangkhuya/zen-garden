@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { GardenSeason } from '../types';
 
 export type CatalogCategory =
   | 'all'
@@ -10,7 +11,9 @@ export type CatalogCategory =
   | 'gates-fences'
   | 'roji'
   | 'furniture'
-  | 'foliage'
+  | 'trees'
+  | 'shrubs-ground'
+  | 'water-plants'
   | 'custom';
 
 export type PlacementSurface =
@@ -35,6 +38,7 @@ export interface ObjectBuildParams {
   seed: number;
   aging: number;
   lengthM?: number;
+  season?: GardenSeason;
   [key: string]: unknown;
 }
 

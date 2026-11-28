@@ -3,7 +3,9 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { computeLanternLightFactor } from '../lightingMath';
 import { fbm3D, mulberry32, seededRange } from '../noise';
 import type { ProceduralTexturePack } from '../proceduralTextures';
+import { getPlantSeasonState } from '../seasonMath';
 import type { ObjectBuildParams } from './catalogTypes';
+import { applyPlantWindShader, attachBotanicalLifecycle, type PlantShaderUniforms } from './plantShaderUtils';
 
 interface CachedGeomEntry {
   geometries: THREE.BufferGeometry[];
@@ -716,7 +718,10 @@ export function buildGardenFern(
   ]);
 
   const group = new THREE.Group();
-  const agingUniform = { value: params.aging };
+  const windUniforms: PlantShaderUniforms = {
+    uTime: { value: 0 },
+    uWindStrength: { value: 0.55 },
+  };
   const greenTint = new THREE.Color(
     variant === 1 ? 0x8fb05b : variant === 2 ? 0x7e9d4f : 0x9ab868,
   ).offsetHSL(seededRange(rng, -0.03, 0.02), seededRange(rng, -0.05, 0.05), seededRange(rng, -0.06, 0.06));
@@ -730,6 +735,12 @@ export function buildGardenFern(
     metalness: 0.0,
     envMapIntensity: 0.16,
   });
+  applyPlantWindShader(mat, windUniforms, {
+    swayAmp: 0.022,
+    swayFreq: 1.5,
+    heightBase: 0.01,
+    heightScale: 1.4,
+  });
 
   const mesh = new THREE.Mesh(geometries[0], mat);
   mesh.scale.set(
@@ -741,7 +752,18 @@ export function buildGardenFern(
   mesh.receiveShadow = true;
   group.add(mesh);
 
-  attachGroupLifecycle(group, agingUniform, [mat], release, cacheKey);
+  attachBotanicalLifecycle(group, {
+    windUniforms: [windUniforms],
+    instancedMeshes: [],
+    materials: [mat],
+    ownedGeometries: [],
+    releaseCached: release,
+    initialSeason: params.season ?? 'spring',
+    onSeasonChange: (nextSeason) => {
+      const state = getPlantSeasonState('garden-fern', nextSeason);
+      mat.color.setHex(state.leafPalette[0]);
+    },
+  });
   return group;
 }
 

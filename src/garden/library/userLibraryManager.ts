@@ -3,8 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { computeLanternLightFactor } from '../lightingMath';
 import { mulberry32 } from '../noise';
 import type { ProceduralTexturePack } from '../proceduralTextures';
+import { getPlantSeasonState } from '../seasonMath';
 import { groundHeightAt } from '../terrainMath';
-import type { LanternLightMode } from '../types';
+import type { GardenSeason, LanternLightMode } from '../types';
 import type {
   CatalogEntry,
   PlacedObjectRecord,
@@ -134,6 +135,8 @@ export class UserLibrarySceneManager {
 
   private customTemplates = new Map<string, THREE.Group>();
   private gltfLoader = new GLTFLoader();
+  private currentSeason: GardenSeason = 'spring';
+  private lastScatterPoints = new Map<string, ScatterPoint[]>();
 
   constructor(private textures: ProceduralTexturePack) {
     this.root.name = 'UserObjectLibraryRoot';
@@ -323,6 +326,7 @@ export class UserLibrarySceneManager {
           variant: rec.variant,
           seed: rec.seed,
           aging: rec.aging,
+          season: this.currentSeason,
           ...(rec.params || {}),
         });
         group.userData.libraryUid = rec.uid;
@@ -454,14 +458,42 @@ export class UserLibrarySceneManager {
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
 
-        color.copy(tpl.baseColor).offsetHSL(p.tint * 0.3, p.tint * 0.25, p.tint * 0.6);
+        const seasonState = getPlantSeasonState(id, this.currentSeason);
+        const seasonHex = seasonState.leafPalette[0];
+        color.setHex(seasonHex).offsetHSL(p.tint * 0.28, p.tint * 0.25, p.tint * 0.55);
         mesh.setColorAt(i, color);
       }
 
+      this.lastScatterPoints.set(id, pts);
       mesh.count = pts.length;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
+    }
+  }
+
+  public setSeason(season: GardenSeason): void {
+    if (this.currentSeason === season) return;
+    this.currentSeason = season;
+
+    for (const inst of this.instances.values()) {
+      if (typeof inst.group.userData.applySeason === 'function') {
+        inst.group.userData.applySeason(season);
+      }
+    }
+
+    const color = new THREE.Color();
+    for (const [id, mesh] of this.scatterMeshes.entries()) {
+      const pts = this.lastScatterPoints.get(id);
+      if (!pts) continue;
+      const seasonState = getPlantSeasonState(id, season);
+      const seasonHex = seasonState.leafPalette[0];
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        color.setHex(seasonHex).offsetHSL(p.tint * 0.28, p.tint * 0.25, p.tint * 0.55);
+        mesh.setColorAt(i, color);
+      }
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
 
@@ -483,7 +515,12 @@ export class UserLibrarySceneManager {
         }
       }
       const rng = mulberry32(9001 + variant * 13);
-      const preview = entry.build(rng, { variant, seed: 9001, aging: 0.25 });
+      const preview = entry.build(rng, {
+        variant,
+        seed: 9001,
+        aging: 0.25,
+        season: this.currentSeason,
+      });
       preview.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.castShadow = false;
@@ -529,12 +566,14 @@ export class UserLibrarySceneManager {
     elapsed: number,
     timeOfDay: number,
     lanternMode: LanternLightMode = 'auto',
+    windStrength = 0.55,
+    season: GardenSeason = this.currentSeason,
   ): void {
     const lightFactor = computeLanternLightFactor(timeOfDay, lanternMode);
     for (const inst of this.instances.values()) {
       if (!inst.group.visible) continue;
       if (typeof inst.group.userData.updateAnimation === 'function') {
-        inst.group.userData.updateAnimation(elapsed, timeOfDay, lightFactor);
+        inst.group.userData.updateAnimation(elapsed, timeOfDay, lightFactor, windStrength, season);
       }
       if (inst.light && inst.baseIntensity !== undefined) {
         if (lightFactor <= 0.01) {
@@ -548,6 +587,15 @@ export class UserLibrarySceneManager {
             Math.sin(elapsed * 11.7 + inst.phase) * 0.03;
           inst.light.intensity = inst.baseIntensity * lightFactor * flicker;
         }
+      }
+    }
+    for (const tpl of this.scatterTemplates.values()) {
+      const uniforms = tpl.material.userData?.plantUniforms as
+        | { uTime: { value: number }; uWindStrength: { value: number } }
+        | undefined;
+      if (uniforms) {
+        uniforms.uTime.value = elapsed;
+        uniforms.uWindStrength.value = windStrength;
       }
     }
     if (this.selectionBox && this.selectionBox.visible) {

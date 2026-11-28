@@ -102,6 +102,8 @@ export function checkPlacementSurfaceValid(
     case 'floor':
       return (
         hitSurface === 'floor' ||
+        hitSurface === 'tatami' ||
+        hitSurface === 'surface' ||
         ((hitSurface === 'ground' || hitSurface === undefined) && pondDist >= -0.04)
       );
     case 'tatami':
@@ -414,15 +416,32 @@ export function generateScatterBrushSamples(options: {
   const { centerX, centerZ, radius, density, seed, existingPoints } = options;
   const minSpacing = options.minSpacing ?? 0.24;
   const rng = mulberry32(seed);
-  const targetAttempts = Math.max(4, Math.round(density * radius * radius * 6));
+  const targetAttempts = Math.max(6, Math.round(density * radius * radius * 7));
   const added: ScatterPoint[] = [];
 
+  // Create 3 organic micro-cluster foci inside the brush circle so scattered plants clump naturally
+  const clusterCount = radius < 0.7 ? 2 : 3;
+  const clusters: Array<{ cx: number; cz: number; r: number }> = [];
+  for (let c = 0; c < clusterCount; c++) {
+    const cAng = (c / clusterCount) * Math.PI * 2 + seededRange(rng, -0.5, 0.5);
+    const cDist = seededRange(rng, 0.08, 0.55) * radius;
+    clusters.push({
+      cx: centerX + Math.cos(cAng) * cDist,
+      cz: centerZ + Math.sin(cAng) * cDist,
+      r: radius * seededRange(rng, 0.42, 0.68),
+    });
+  }
+
   for (let i = 0; i < targetAttempts; i++) {
-    // Uniform area disc sampling via sqrt(u)
+    const cl = clusters[Math.floor(rng() * clusters.length)];
     const ang = rng() * Math.PI * 2;
-    const rad = Math.sqrt(rng()) * radius;
-    const x = centerX + Math.cos(ang) * rad;
-    const z = centerZ + Math.sin(ang) * rad;
+    // Biased radial falloff toward cluster centers creates realistic natural clumps
+    const rad = Math.pow(rng(), 0.72) * cl.r;
+    const x = cl.cx + Math.cos(ang) * rad;
+    const z = cl.cz + Math.sin(ang) * rad;
+
+    // Keep within outer brush disc
+    if (Math.hypot(x - centerX, z - centerZ) > radius) continue;
 
     // Scatter plants belong on dry land / banks, never deep underwater
     if (pondSignedDistance(x, z) < 0.04) continue;
@@ -461,8 +480,8 @@ export function generateScatterBrushSamples(options: {
       y: groundHeightAt(x, z) - 0.015,
       z,
       rotY: rng() * Math.PI * 2,
-      scale: seededRange(rng, 0.7, 1.3),
-      tint: seededRange(rng, -0.08, 0.08),
+      scale: seededRange(rng, 0.68, 1.34),
+      tint: seededRange(rng, -0.11, 0.11),
     });
   }
 

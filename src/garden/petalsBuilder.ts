@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { mulberry32, seededRange } from './noise';
 import { WATER_LEVEL, groundHeightAt, pondSignedDistance } from './terrainMath';
+import type { GardenSeason } from './types';
 
 export interface PetalsRig {
   group: THREE.Group;
   rebuild: (fallenCount: number, airCount: number) => void;
   setVisible: (visible: boolean) => void;
+  setSeason: (season: GardenSeason) => void;
   update: (elapsed: number, windStrength: number, sunDir: THREE.Vector3, sunColor: THREE.Color) => void;
   dispose: () => void;
 }
@@ -259,8 +261,49 @@ export function createPetalsRig(initialFallenCount: number, initialAirCount: num
   let fallenMesh: THREE.InstancedMesh;
   let airMesh: THREE.InstancedMesh;
   let airMotionAttr: THREE.InstancedBufferAttribute;
+  let maxFallenCount = initialFallenCount;
+  let maxAirCount = initialAirCount;
+  let userVisible = true;
+  let currentSeason: GardenSeason = 'spring';
+
+  const applySeasonToPetals = (season: GardenSeason) => {
+    currentSeason = season;
+    const activeInSeason = season === 'spring' || season === 'autumn';
+    group.visible = userVisible && activeInSeason;
+    if (!activeInSeason || !fallenMesh || !airMesh) return;
+
+    const palette =
+      season === 'spring'
+        ? [0xfceef2, 0xf9d3de, 0xf5c0cf, 0xfff7f6]
+        : [0xc63522, 0xdd6824, 0xd99b2c, 0xa8281c];
+
+    const fTarget = season === 'spring' ? maxFallenCount : Math.floor(maxFallenCount * 0.52);
+    const aTarget = season === 'spring' ? maxAirCount : Math.floor(maxAirCount * 0.45);
+    fallenMesh.count = Math.min(maxFallenCount, fTarget);
+    airMesh.count = Math.min(maxAirCount, aTarget);
+
+    const rng = mulberry32(95127);
+    const col = new THREE.Color();
+    for (let i = 0; i < fallenMesh.count; i++) {
+      col
+        .setHex(palette[Math.floor(rng() * palette.length)])
+        .offsetHSL(seededRange(rng, -0.015, 0.015), 0, seededRange(rng, -0.04, 0.03));
+      fallenMesh.setColorAt(i, col);
+    }
+    if (fallenMesh.instanceColor) fallenMesh.instanceColor.needsUpdate = true;
+
+    for (let i = 0; i < airMesh.count; i++) {
+      col
+        .setHex(palette[Math.floor(rng() * palette.length)])
+        .offsetHSL(seededRange(rng, -0.015, 0.015), 0, seededRange(rng, -0.03, 0.04));
+      airMesh.setColorAt(i, col);
+    }
+    if (airMesh.instanceColor) airMesh.instanceColor.needsUpdate = true;
+  };
 
   const buildMeshes = (fCount: number, aCount: number) => {
+    maxFallenCount = fCount;
+    maxAirCount = aCount;
     fallenMesh = new THREE.InstancedMesh(fallenGeometry, fallenMaterial, fCount);
     fallenMesh.castShadow = false;
     fallenMesh.receiveShadow = true;
@@ -279,6 +322,7 @@ export function createPetalsRig(initialFallenCount: number, initialAirCount: num
     airMesh.frustumCulled = false;
 
     group.add(fallenMesh, airMesh);
+    applySeasonToPetals(currentSeason);
   };
 
   buildMeshes(initialFallenCount, initialAirCount);
@@ -292,7 +336,11 @@ export function createPetalsRig(initialFallenCount: number, initialAirCount: num
       buildMeshes(fallenCount, airCount);
     },
     setVisible: (visible: boolean) => {
-      group.visible = visible;
+      userVisible = visible;
+      group.visible = userVisible && (currentSeason === 'spring' || currentSeason === 'autumn');
+    },
+    setSeason: (season: GardenSeason) => {
+      applySeasonToPetals(season);
     },
     update: (
       elapsed: number,

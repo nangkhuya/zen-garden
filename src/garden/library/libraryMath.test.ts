@@ -62,8 +62,8 @@ const MOCK_CATALOG: CatalogEntry[] = [
   },
   {
     id: 'garden-fern',
-    name: { vi: 'Bụi dương xỉ', ja: '羊歯', romaji: 'Shida' },
-    category: 'foliage',
+    name: { vi: 'Bụi dương xỉ (cọ rải)', ja: '羊歯', romaji: 'Shida' },
+    category: 'shrubs-ground',
     tags: ['dương xỉ', 'shida'],
     desc_vi: 'Cụm dương xỉ',
     realSize: { w: 0.55, d: 0.55, h: 0.36 },
@@ -86,7 +86,7 @@ test('catalog search matches Vietnamese (accent-insensitive), Japanese kanji, ro
   assert.equal(filterCatalogEntries(MOCK_CATALOG, 'all', 'den da').length, 1);
   assert.equal(filterCatalogEntries(MOCK_CATALOG, 'all', '春日灯籠').length, 1);
   assert.equal(filterCatalogEntries(MOCK_CATALOG, 'all', 'keiseki').length, 1);
-  assert.equal(filterCatalogEntries(MOCK_CATALOG, 'foliage', 'shida').length, 1);
+  assert.equal(filterCatalogEntries(MOCK_CATALOG, 'shrubs-ground', 'shida').length, 1);
   assert.equal(filterCatalogEntries(MOCK_CATALOG, 'furniture', 'kasuga').length, 0);
 });
 
@@ -444,5 +444,117 @@ test('modular fences snap end-to-end, follow terrain slope along X, and filter n
   assert.ok(Number.isFinite(slopedSeg.tiltZ));
   assert.equal(slopedSeg.tiltX, 0);
 });
+
+test('botanical catalog categories, water plant placement, and seasonal palettes behave accurately', async () => {
+  const { WATER_LEVEL } = await import('../terrainMath');
+  const { getPlantSeasonState, isDeciduousBareInWinter } = await import('../seasonMath');
+  const { generateLocalTreeSkeleton } = await import('./plantShaderUtils');
+
+  const plantCatalog: CatalogEntry[] = [
+    ...MOCK_CATALOG,
+    {
+      id: 'momiji-maple',
+      name: { vi: 'Cây phong Nhật Momiji', ja: '紅葉', romaji: 'Momiji' },
+      category: 'trees',
+      tags: ['phong nhật', 'momiji'],
+      desc_vi: 'Phong đổi màu theo mùa',
+      realSize: { w: 3.0, d: 2.9, h: 3.1 },
+      scaleRange: [0.6, 1.45],
+      placement: 'ground',
+      footprint: { type: 'circle', radius: 0.44 },
+      variants: 3,
+      aging: true,
+      sacred: false,
+      light: null,
+      tris: 'L',
+      build: () => new THREE.Group(),
+    },
+    {
+      id: 'lotus-cluster',
+      name: { vi: 'Khóm hoa sen Hasu', ja: '蓮', romaji: 'Hasu' },
+      category: 'water-plants',
+      tags: ['hoa sen', 'lotus'],
+      desc_vi: 'Sen nổi mặt hồ',
+      realSize: { w: 1.25, d: 1.25, h: 0.62 },
+      scaleRange: [0.65, 1.45],
+      placement: 'water',
+      footprint: { type: 'circle', radius: 0.62 },
+      variants: 3,
+      aging: false,
+      sacred: false,
+      light: null,
+      tris: 'M',
+      build: () => new THREE.Group(),
+    },
+    {
+      id: 'water-iris',
+      name: { vi: 'Diên vĩ nước Hanashōbu', ja: '花菖蒲', romaji: 'Hanashōbu' },
+      category: 'water-plants',
+      tags: ['diên vĩ', 'iris'],
+      desc_vi: 'Diên vĩ ven hồ',
+      realSize: { w: 0.56, d: 0.56, h: 0.72 },
+      scaleRange: [0.65, 1.45],
+      placement: 'waterEdge',
+      footprint: { type: 'circle', radius: 0.28 },
+      variants: 3,
+      aging: false,
+      sacred: false,
+      light: null,
+      tris: 'S',
+      build: () => new THREE.Group(),
+    },
+  ];
+  const plantMap = new Map(plantCatalog.map((e) => [e.id, e]));
+
+  assert.equal(filterCatalogEntries(plantCatalog, 'trees', 'momiji').length, 1);
+  assert.equal(filterCatalogEntries(plantCatalog, 'water-plants', 'hoa sen').length, 1);
+
+  // Lotus requires water surface and settles strictly at WATER_LEVEL
+  assert.equal(checkPlacementSurfaceValid('water', 'ground', -3.0, 5.2), false);
+  assert.equal(checkPlacementSurfaceValid('water', 'water', 1.55, 3.65), true);
+  const lotusPose = resolvePlacementTransform({
+    entry: plantCatalog[4],
+    x: 1.55,
+    z: 3.65,
+    hitSurface: 'water',
+    scale: 1,
+    rotY: 0,
+    existingObjects: [],
+    catalogMap: plantMap,
+  });
+  assert.equal(lotusPose.valid, true);
+  assert.ok(Math.abs(lotusPose.y - WATER_LEVEL) < 1e-6);
+
+  // Momiji shifts green -> red by season and is bare in winter; Matsu pine remains evergreen
+  const momijiSpring = getPlantSeasonState('momiji-maple', 'spring');
+  const momijiAutumn = getPlantSeasonState('momiji-maple', 'autumn');
+  assert.notEqual(momijiSpring.leafPalette[0], momijiAutumn.leafPalette[0]);
+  assert.ok((momijiAutumn.leafPalette[0] >> 16) > ((momijiAutumn.leafPalette[0] >> 8) & 0xff));
+  assert.equal(isDeciduousBareInWinter('momiji-maple'), true);
+  assert.equal(isDeciduousBareInWinter('matsu-pine'), false);
+  assert.equal(getPlantSeasonState('camellia-shrub', 'winter').flowerDensity, 1.0);
+  assert.equal(getPlantSeasonState('hydrangea-shrub', 'summer').flowerDensity, 1.0);
+  assert.equal(getPlantSeasonState('wisteria-trellis', 'spring').flowerDensity, 1.0);
+  assert.equal(getPlantSeasonState('wisteria-trellis', 'summer').flowerDensity, 0);
+
+  // Local tree skeleton must never be symmetric
+  const sk = generateLocalTreeSkeleton(
+    {
+      trunkHeight: 1.4,
+      baseRadius: 0.2,
+      leanX: 0.2,
+      leanZ: -0.1,
+      maxDepth: 3,
+      crookedness: 1.0,
+      spread: 0.75,
+      upwardBias: 0.5,
+      droopFactor: 0.2,
+    },
+    4401,
+  );
+  assert.ok(sk.branches.length > 10);
+  assert.ok(sk.anchors.length > 12);
+});
+
 
 

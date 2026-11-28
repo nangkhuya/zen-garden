@@ -61,6 +61,7 @@ function writeAutosaveSafe(
 export default function App() {
   const [settings, setSettings] = useState<GardenSettings>({
     quality: 'medium',
+    season: 'spring',
     timeOfDay: 17.33,
     windStrength: 0.55,
     showPetals: true,
@@ -658,6 +659,7 @@ export default function App() {
     <main
       className="relative w-screen h-screen overflow-hidden bg-[#121411]"
       data-quality={settings.quality}
+      data-season={settings.season}
       data-time={settings.timeOfDay.toFixed(2)}
       data-wind={settings.windStrength.toFixed(2)}
       data-petals={String(settings.showPetals)}

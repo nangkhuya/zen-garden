@@ -1,6 +1,7 @@
 import { Aperture, ChevronDown, ChevronUp, Flame, Flower2, RotateCcw, Sun, Wind } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { computeLightingForTime, getLanternModeLabelVi } from '../garden/lightingMath';
+import { GARDEN_SEASON_ORDER, SEASON_LABELS_VI } from '../garden/seasonMath';
 import {
   QUALITY_CONFIGS,
   type GardenSettings,
@@ -78,14 +79,14 @@ export function GardenControls({
           Tĩnh Viên
         </h1>
         <p className="text-[11px] sm:text-xs text-[#efe7d8]/92 tracking-wide drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">
-          Vườn Nhật Bản · {lighting.clockLabel} · {lighting.phaseLabelVi}
+          Vườn Nhật Bản · Mùa {SEASON_LABELS_VI[settings.season]} · {lighting.clockLabel} · {lighting.phaseLabelVi}
         </p>
       </header>
 
       {/* Collapsible bottom-center Zen control dock (no backdrop-blur over WebGL) */}
       <aside
         aria-label="Bảng điều khiển khu vườn"
-        className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 w-[min(1160px,96vw)] flex flex-col items-center pointer-events-none"
+        className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 w-[min(1260px,96vw)] flex flex-col items-center pointer-events-none"
       >
         <button
           type="button"
@@ -108,7 +109,36 @@ export function GardenControls({
 
         {!collapsed && (
           <div className="pointer-events-auto w-full rounded-xl border border-[#e7dcc7]/18 bg-[#171914]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-            <div className="grid grid-cols-1 md:grid-cols-[auto_minmax(175px,1fr)_minmax(175px,1fr)_auto] items-center gap-4 md:gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-[auto_auto_minmax(150px,1fr)_minmax(150px,1fr)_auto] items-center gap-3.5 lg:gap-5">
+              {/* Season Selector */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium text-[#d8cfc0]/80">Mùa</span>
+                <div
+                  role="group"
+                  aria-label="Chọn mùa"
+                  className="inline-flex items-center rounded-lg bg-[#0f110d]/80 p-1 border border-[#e7dcc7]/10"
+                >
+                  {GARDEN_SEASON_ORDER.map((s) => {
+                    const active = settings.season === s;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChange({ ...settings, season: s })}
+                        className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4b475] ${
+                          active
+                            ? 'bg-[#d4b475] text-[#171914]'
+                            : 'text-[#ddd4c3]/80 hover:text-[#f6f1e6]'
+                        }`}
+                      >
+                        {SEASON_LABELS_VI[s]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Quality Selector */}
               <div className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-medium text-[#d8cfc0]/80">Chất lượng</span>
@@ -125,7 +155,7 @@ export function GardenControls({
                         type="button"
                         aria-pressed={active}
                         onClick={() => onChange({ ...settings, quality: q })}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4b475] ${
+                        className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4b475] ${
                           active
                             ? 'bg-[#d4b475] text-[#171914]'
                             : 'text-[#ddd4c3]/80 hover:text-[#f6f1e6]'
