@@ -150,7 +150,7 @@ export function LibraryPanel({
       className="fixed top-[68px] sm:top-20 left-3 sm:left-4 z-20 w-[min(328px,calc(100vw-24px))] max-h-[calc(100vh-132px)] sm:max-h-[calc(100vh-195px)] flex flex-col rounded-xl border border-[#e7dcc7]/20 bg-[#161813]/94 text-[#f3efe6] shadow-[0_14px_40px_rgba(0,0,0,0.52)] overflow-hidden"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#e7dcc7]/12">
+      <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-[#e7dcc7]/12">
         <div className="flex items-center gap-2 min-w-0">
           <Layers className="w-4 h-4 text-[#d4b475] shrink-0" aria-hidden="true" />
           <h2 className="text-sm font-medium tracking-tight truncate">
@@ -169,7 +169,7 @@ export function LibraryPanel({
       </div>
 
       {/* Search */}
-      <div className="px-3.5 pt-3 pb-2">
+      <div className="shrink-0 px-3.5 pt-3 pb-2">
         <div className="relative">
           <Search
             className="w-3.5 h-3.5 text-[#bfb6a4]/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -200,7 +200,7 @@ export function LibraryPanel({
       <div
         role="tablist"
         aria-label="Danh mục thư viện"
-        className="flex items-center justify-between gap-0.5 px-3 pb-2.5 overflow-x-auto no-scrollbar"
+        className="shrink-0 flex items-center gap-1 px-3 pb-2.5 overflow-x-auto no-scrollbar"
       >
         {CATALOG_CATEGORIES.map((cat) => {
           const active = category === cat.id;

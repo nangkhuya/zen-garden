@@ -1,3 +1,4 @@
+import { Flame, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GardenCanvas, type LibraryCanvasActions } from './components/GardenCanvas';
 import { GardenControls } from './components/GardenControls';
@@ -64,6 +65,7 @@ export default function App() {
     windStrength: 0.55,
     showPetals: true,
     dofEnabled: false,
+    lanternMode: 'auto',
   });
   const [adaptiveLevel, setAdaptiveLevel] = useState<AdaptiveLevel>(0);
 
@@ -71,6 +73,7 @@ export default function App() {
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
+  const [tsukubaiHint, setTsukubaiHint] = useState<{ x: number; z: number } | null>(null);
 
   // Placed scene objects & scatter clumps (hydrated safely from localStorage)
   const initialSave = useMemo(() => readAutosaveSafe(), []);
@@ -173,30 +176,99 @@ export default function App() {
       x: number,
       y: number,
       z: number,
+      rotY: number,
       tiltX: number,
       tiltZ: number,
       keepPlacing: boolean,
     ) => {
       const uid = `obj_${Date.now().toString(36)}_${Math.floor(Math.random() * 10000)}`;
       const seed = Math.floor(Math.random() * 900000) + 1000;
+      const useAlignedRot = Boolean(entry.defaultAlign || entry.snapEnds);
       const rec: PlacedObjectRecord = {
         uid,
         id: entry.id,
         variant: entry.variants > 1 ? seed % entry.variants : 0,
         seed,
         pos: [x, y, z],
-        rotY: Math.random() * Math.PI * 2,
+        rotY: useAlignedRot ? rotY : Math.random() * Math.PI * 2,
         scale: 1.0,
         aging: entry.aging ? 0.35 : 0,
         params: { tiltX, tiltZ },
       };
-      commitWithHistory([...snapshotRef.current.objects, rec], snapshotRef.current.scatterById, uid);
+      const nextObjects = [...snapshotRef.current.objects, rec];
+      commitWithHistory(nextObjects, snapshotRef.current.scatterById, uid);
+
+      if (entry.id === 'tsukubai-basin' || entry.id === 'kazari-chozubachi') {
+        const hasPlacedLanternNear = nextObjects.some((o) => {
+          if (o.hidden) return false;
+          const ce = catalogMap.get(o.id);
+          return ce?.category === 'lanterns' && Math.hypot(o.pos[0] - x, o.pos[2] - z) <= 2.3;
+        });
+        const hasBuiltInLanternNear =
+          Math.hypot(2.28 - x, -0.05 - z) <= 2.3 || Math.hypot(-1.12 - x, -0.58 - z) <= 2.3;
+        if (!hasPlacedLanternNear && !hasBuiltInLanternNear) {
+          setTsukubaiHint({ x, z });
+        }
+      } else if (entry.category === 'lanterns') {
+        setTsukubaiHint((prev) =>
+          prev && Math.hypot(prev.x - x, prev.z - z) <= 2.5 ? null : prev,
+        );
+      }
+
       if (!keepPlacing) {
         setActivePlaceItemId(null);
       }
     },
-    [commitWithHistory],
+    [catalogMap, commitWithHistory],
   );
+
+  const handleAcceptTsukubaiLantern = useCallback(() => {
+    if (!tsukubaiHint) return;
+    const doroEntry = catalogMap.get('tsukubai-doro');
+    if (!doroEntry) {
+      setTsukubaiHint(null);
+      return;
+    }
+    const angles = [0.65, -0.75, 1.45, -1.55, 2.35, -2.45];
+    let chosen: ReturnType<typeof resolvePlacementTransform> | null = null;
+    for (const ang of angles) {
+      const candX = tsukubaiHint.x + Math.cos(ang) * 0.72;
+      const candZ = tsukubaiHint.z + Math.sin(ang) * 0.72;
+      const solved = resolvePlacementTransform({
+        entry: doroEntry,
+        x: candX,
+        z: candZ,
+        hitSurface: 'ground',
+        scale: 1.0,
+        rotY: Math.atan2(tsukubaiHint.x - candX, tsukubaiHint.z - candZ),
+        existingObjects: snapshotRef.current.objects,
+        catalogMap,
+        gridSnap: snap.gridSnap,
+        gridStep: snap.gridStep,
+      });
+      if (solved.valid) {
+        chosen = solved;
+        break;
+      }
+    }
+    if (chosen) {
+      const uid = `obj_${Date.now().toString(36)}_${Math.floor(Math.random() * 10000)}`;
+      const seed = Math.floor(Math.random() * 900000) + 1000;
+      const rec: PlacedObjectRecord = {
+        uid,
+        id: doroEntry.id,
+        variant: doroEntry.variants > 1 ? seed % doroEntry.variants : 0,
+        seed,
+        pos: [chosen.x, chosen.y, chosen.z],
+        rotY: Math.atan2(tsukubaiHint.x - chosen.x, tsukubaiHint.z - chosen.z),
+        scale: 1.0,
+        aging: doroEntry.aging ? 0.35 : 0,
+        params: { tiltX: chosen.tiltX, tiltZ: chosen.tiltZ },
+      };
+      commitWithHistory([...snapshotRef.current.objects, rec], snapshotRef.current.scatterById, uid);
+    }
+    setTsukubaiHint(null);
+  }, [tsukubaiHint, catalogMap, snap, commitWithHistory]);
 
   const handleTransformCommit = useCallback(
     (
@@ -230,13 +302,44 @@ export default function App() {
       const applyUpdate = (list: PlacedObjectRecord[]) =>
         list.map((o) => {
           if (o.uid !== uid) return o;
-          const merged = { ...o, ...patch };
+          const merged: PlacedObjectRecord = {
+            ...o,
+            ...patch,
+            params: patch.params ? { ...(o.params || {}), ...patch.params } : o.params,
+          };
           const entry = catalogMap.get(o.id);
           if (entry && patch.scale !== undefined) {
             merged.scale = Math.max(
               entry.scaleRange[0],
               Math.min(entry.scaleRange[1], patch.scale),
             );
+          }
+          if (
+            entry?.terrainFollowAxis &&
+            (patch.rotY !== undefined ||
+              patch.params?.lengthM !== undefined ||
+              patch.scale !== undefined)
+          ) {
+            const lengthM =
+              typeof merged.params?.lengthM === 'number' ? merged.params.lengthM : undefined;
+            const solved = resolvePlacementTransform({
+              entry,
+              x: merged.pos[0],
+              z: merged.pos[2],
+              hitSurface: 'ground',
+              scale: merged.scale,
+              rotY: merged.rotY,
+              lengthM,
+              existingObjects: list,
+              catalogMap,
+              ignoreUid: o.uid,
+            });
+            merged.pos = [merged.pos[0], solved.y, merged.pos[2]];
+            merged.params = {
+              ...(merged.params || {}),
+              tiltX: solved.tiltX,
+              tiltZ: solved.tiltZ,
+            };
           }
           return merged;
         });
@@ -276,16 +379,19 @@ export default function App() {
     let nextX = src.pos[0] + 0.65;
     let nextY = src.pos[1];
     let nextZ = src.pos[2] + 0.45;
+    let nextRotY = src.rotY;
     let tiltX = typeof src.params?.tiltX === 'number' ? src.params.tiltX : 0;
     let tiltZ = typeof src.params?.tiltZ === 'number' ? src.params.tiltZ : 0;
 
     if (entry) {
+      const lengthM = typeof src.params?.lengthM === 'number' ? src.params.lengthM : undefined;
       const solved = resolvePlacementTransform({
         entry,
         x: nextX,
         z: nextZ,
         scale: src.scale,
         rotY: src.rotY,
+        lengthM,
         existingObjects: snapshotRef.current.objects,
         catalogMap,
         gridSnap: snap.gridSnap,
@@ -294,6 +400,7 @@ export default function App() {
       nextX = solved.x;
       nextY = solved.y;
       nextZ = solved.z;
+      nextRotY = solved.rotY;
       tiltX = solved.tiltX;
       tiltZ = solved.tiltZ;
     }
@@ -304,6 +411,7 @@ export default function App() {
       uid: dupUid,
       seed: Math.floor(Math.random() * 900000) + 1000,
       pos: [nextX, nextY, nextZ],
+      rotY: nextRotY,
       locked: false,
       params: { ...(src.params || {}), tiltX, tiltZ },
     };
@@ -454,7 +562,7 @@ export default function App() {
         const x = dropX ?? 0.25;
         const z = dropZ ?? 2.65;
         const y = dropY ?? groundHeightAt(x, z);
-        handlePlaceObject(newEntry, x, y, z, 0, 0, false);
+        handlePlaceObject(newEntry, x, y, z, 0, 0, 0, false);
         setImportFeedback(`Đã thêm "${newEntry.name.vi}" vào Của tôi`);
       } catch {
         setImportFeedback('Tệp GLB/GLTF không hợp lệ hoặc bị lỗi.');
@@ -554,6 +662,7 @@ export default function App() {
       data-wind={settings.windStrength.toFixed(2)}
       data-petals={String(settings.showPetals)}
       data-dof={String(settings.dofEnabled)}
+      data-lantern-mode={settings.lanternMode}
       data-adaptive-level={String(adaptiveLevel)}
       data-placed-count={String(placedObjects.length)}
       data-scatter-count={String(budget.scatterCount)}
@@ -668,6 +777,39 @@ export default function App() {
           setCollapseInspectorSig((n) => n + 1);
         }}
       />
+
+      {tsukubaiHint && (
+        <aside
+          role="status"
+          aria-live="polite"
+          data-testid="tsukubai-lantern-hint"
+          className="fixed bottom-[166px] sm:bottom-[152px] left-1/2 -translate-x-1/2 z-20 w-[min(520px,92vw)] rounded-xl border border-[#d4b475]/35 bg-[#161813]/94 px-3.5 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.48)] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Flame className="w-4 h-4 text-[#e8aa54] shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-[11.5px] leading-snug text-[#efe7d8]">
+              Gợi ý: Đặt một chiếc đèn đá thấp <span className="text-[#f3d492]">Tsukubai-dōrō</span> cạnh bồn rửa tay để soi sáng lối nước lúc chiều tà.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleAcceptTsukubaiLantern}
+              className="rounded-md bg-[#d4b475] px-2.5 py-1 text-[11px] font-medium text-[#171914] hover:bg-[#e1c589] transition-colors whitespace-nowrap"
+            >
+              Đặt đèn bên cạnh
+            </button>
+            <button
+              type="button"
+              onClick={() => setTsukubaiHint(null)}
+              aria-label="Bỏ qua gợi ý đèn đá"
+              className="rounded-md border border-[#e7dcc7]/15 p-1 text-[#cfc6b4] hover:text-[#f8f4ea] hover:bg-[#262a20]"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </aside>
+      )}
     </main>
   );
 }

@@ -100,7 +100,10 @@ export function checkPlacementSurfaceValid(
         hitSurface === undefined
       );
     case 'floor':
-      return hitSurface === 'floor' || hitSurface === 'ground';
+      return (
+        hitSurface === 'floor' ||
+        ((hitSurface === 'ground' || hitSurface === undefined) && pondDist >= -0.04)
+      );
     case 'tatami':
       return hitSurface === 'tatami' || hitSurface === 'floor';
     case 'wall':
@@ -126,6 +129,7 @@ export interface PlacementSolveInput {
   hitSurface?: string;
   scale: number;
   rotY: number;
+  lengthM?: number;
   existingObjects: readonly PlacedObjectRecord[];
   catalogMap: ReadonlyMap<string, CatalogEntry>;
   ignoreUid?: string;
@@ -138,14 +142,32 @@ export interface PlacementSolveResult {
   x: number;
   y: number;
   z: number;
+  rotY: number;
   tiltX: number;
   tiltZ: number;
   pushed: boolean;
+  snapped?: boolean;
   reason?: string;
+}
+
+function getEffectiveHalfLengthX(
+  entry: CatalogEntry,
+  scale: number,
+  params?: Record<string, unknown>,
+  overrideLengthM?: number,
+): number {
+  const len =
+    typeof overrideLengthM === 'number'
+      ? overrideLengthM
+      : typeof params?.lengthM === 'number'
+        ? params.lengthM
+        : entry.realSize.w;
+  return len * scale * 0.5;
 }
 
 /**
  * Computes terrain height, stone sinking, 30% slope tilt for rocks,
+ * end-to-end snapping & terrain slope following for modular fences/walls,
  * and soft push-away against nearby placed objects and scene landmarks.
  */
 export function resolvePlacementTransform(
@@ -154,45 +176,101 @@ export function resolvePlacementTransform(
   const step = input.gridSnap ? (input.gridStep ?? 0.1) : 0;
   let x = step > 0 ? snapValue(input.x, step) : input.x;
   let z = step > 0 ? snapValue(input.z, step) : input.z;
+  let effectiveRotY = input.rotY;
+  let snapped = false;
+  let snappedNeighborUid: string | null = null;
 
-  const myRadius = footprintRadius(input.entry.footprint, input.scale);
-  let pushed = false;
+  // End-to-end snapping for modular fences and earthen walls (along local X axis)
+  if (input.entry.snapEnds) {
+    const myHalf = getEffectiveHalfLengthX(
+      input.entry,
+      input.scale,
+      undefined,
+      input.lengthM,
+    );
+    let bestDist = 0.85;
+    let bestPose: { x: number; z: number; rotY: number; uid: string } | null = null;
 
-  // Soft push-away from nearby placed objects (2 relaxation iterations)
-  for (let pass = 0; pass < 2; pass++) {
     for (const obj of input.existingObjects) {
       if (obj.uid === input.ignoreUid || obj.hidden) continue;
-      if (obj.params && obj.params.isScatterGroup) continue;
       const otherEntry = input.catalogMap.get(obj.id);
-      const otherRadius = otherEntry
-        ? footprintRadius(otherEntry.footprint, obj.scale)
-        : 0.35 * obj.scale;
-      const dx = x - obj.pos[0];
-      const dz = z - obj.pos[2];
-      const dist = Math.hypot(dx, dz);
-      const minDist = (myRadius + otherRadius) * 0.88;
-      if (dist < minDist) {
-        const nx = dist > 1e-4 ? dx / dist : 1;
-        const nz = dist > 1e-4 ? dz / dist : 0;
-        const push = minDist - dist + 0.02;
-        x += nx * push;
-        z += nz * push;
-        pushed = true;
+      if (!otherEntry?.snapEnds) continue;
+
+      const otherHalf = getEffectiveHalfLengthX(otherEntry, obj.scale, obj.params);
+      const dirX = Math.cos(obj.rotY);
+      const dirZ = -Math.sin(obj.rotY);
+
+      for (const sign of [-1, 1] as const) {
+        const endX = obj.pos[0] + dirX * otherHalf * sign;
+        const endZ = obj.pos[2] + dirZ * otherHalf * sign;
+        const d = Math.hypot(x - endX, z - endZ);
+        if (d < bestDist) {
+          bestDist = d;
+          const centerOffset = otherHalf + myHalf - 0.03;
+          bestPose = {
+            x: obj.pos[0] + dirX * centerOffset * sign,
+            z: obj.pos[2] + dirZ * centerOffset * sign,
+            rotY: obj.rotY,
+            uid: obj.uid,
+          };
+        }
       }
     }
 
-    for (const obs of SCENE_FIXED_OBSTACLES) {
-      const dx = x - obs.x;
-      const dz = z - obs.z;
-      const dist = Math.hypot(dx, dz);
-      const minDist = myRadius + obs.radius * 0.85;
-      if (dist < minDist) {
-        const nx = dist > 1e-4 ? dx / dist : 1;
-        const nz = dist > 1e-4 ? dz / dist : 0;
-        const push = minDist - dist + 0.02;
-        x += nx * push;
-        z += nz * push;
-        pushed = true;
+    if (bestPose) {
+      x = bestPose.x;
+      z = bestPose.z;
+      effectiveRotY = bestPose.rotY;
+      snapped = true;
+      snappedNeighborUid = bestPose.uid;
+    }
+  }
+
+  // For slim linear fences/walls, use thickness-aware effective clearance so they don't repel excessively
+  const myRadius = input.entry.snapEnds
+    ? Math.max(0.24, input.entry.realSize.d * input.scale * 0.65)
+    : footprintRadius(input.entry.footprint, input.scale);
+  let pushed = false;
+
+  // Soft push-away from nearby placed objects (skipped when cleanly end-snapped)
+  if (!snapped) {
+    for (let pass = 0; pass < 2; pass++) {
+      for (const obj of input.existingObjects) {
+        if (obj.uid === input.ignoreUid || obj.hidden) continue;
+        if (obj.params && obj.params.isScatterGroup) continue;
+        const otherEntry = input.catalogMap.get(obj.id);
+        const otherRadius = otherEntry
+          ? otherEntry.snapEnds
+            ? Math.max(0.24, otherEntry.realSize.d * obj.scale * 0.65)
+            : footprintRadius(otherEntry.footprint, obj.scale)
+          : 0.35 * obj.scale;
+        const dx = x - obj.pos[0];
+        const dz = z - obj.pos[2];
+        const dist = Math.hypot(dx, dz);
+        const minDist = (myRadius + otherRadius) * 0.88;
+        if (dist < minDist) {
+          const nx = dist > 1e-4 ? dx / dist : 1;
+          const nz = dist > 1e-4 ? dz / dist : 0;
+          const push = minDist - dist + 0.02;
+          x += nx * push;
+          z += nz * push;
+          pushed = true;
+        }
+      }
+
+      for (const obs of SCENE_FIXED_OBSTACLES) {
+        const dx = x - obs.x;
+        const dz = z - obs.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = myRadius + obs.radius * 0.85;
+        if (dist < minDist) {
+          const nx = dist > 1e-4 ? dx / dist : 1;
+          const nz = dist > 1e-4 ? dz / dist : 0;
+          const push = minDist - dist + 0.02;
+          x += nx * push;
+          z += nz * push;
+          pushed = true;
+        }
       }
     }
   }
@@ -200,11 +278,24 @@ export function resolvePlacementTransform(
   // Re-check hard overlap after soft push-away
   let hardOverlap = false;
   for (const obj of input.existingObjects) {
-    if (obj.uid === input.ignoreUid || obj.hidden) continue;
+    if (obj.uid === input.ignoreUid || obj.uid === snappedNeighborUid || obj.hidden) continue;
     if (obj.params && obj.params.isScatterGroup) continue;
     const otherEntry = input.catalogMap.get(obj.id);
+    if (input.entry.snapEnds && otherEntry?.snapEnds) {
+      // Allow adjacent fence segments within end-to-end join distance
+      const myHalf = getEffectiveHalfLengthX(input.entry, input.scale, undefined, input.lengthM);
+      const otherHalf = getEffectiveHalfLengthX(otherEntry, obj.scale, obj.params);
+      const centerDist = Math.hypot(x - obj.pos[0], z - obj.pos[2]);
+      if (centerDist < Math.max(0.32, (myHalf + otherHalf) * 0.45)) {
+        hardOverlap = true;
+        break;
+      }
+      continue;
+    }
     const otherRadius = otherEntry
-      ? footprintRadius(otherEntry.footprint, obj.scale)
+      ? otherEntry.snapEnds
+        ? Math.max(0.24, otherEntry.realSize.d * obj.scale * 0.65)
+        : footprintRadius(otherEntry.footprint, obj.scale)
       : 0.35 * obj.scale;
     const dist = Math.hypot(x - obj.pos[0], z - obj.pos[2]);
     if (dist < (myRadius + otherRadius) * 0.72) {
@@ -236,7 +327,7 @@ export function resolvePlacementTransform(
     input.entry.placement === 'groundOrWater' &&
     pondSignedDistance(x, z) < -0.1
   ) {
-    // Partially sunken boulder sitting in shallow pond bed
+    // Partially sunken boulder/lantern footing sitting in shallow pond bed
     y = terrainY - 0.03 * input.scale;
   } else if (useCustomSurface && input.surfaceY !== undefined) {
     y = input.surfaceY;
@@ -250,10 +341,21 @@ export function resolvePlacementTransform(
     y -= Math.min(0.055, 0.028 * input.scale);
   }
 
-  // Rocks tilt 30% toward the local terrain slope normal
+  // Slope following: fences/walls follow terrain along local X; rocks tilt 30% toward slope normal
   let tiltX = 0;
   let tiltZ = 0;
-  if (
+  if (input.entry.terrainFollowAxis === 'x' && !useCustomSurface && input.entry.placement !== 'water') {
+    const half = getEffectiveHalfLengthX(input.entry, input.scale, undefined, input.lengthM);
+    const dirX = Math.cos(effectiveRotY);
+    const dirZ = -Math.sin(effectiveRotY);
+    const hPlus = groundHeightAt(x + dirX * half, z + dirZ * half);
+    const hMinus = groundHeightAt(x - dirX * half, z - dirZ * half);
+    const span = Math.max(0.4, half * 2);
+    const slopeTilt = Math.atan2(hPlus - hMinus, span);
+    tiltZ = Math.max(-0.36, Math.min(0.36, slopeTilt));
+    // Anchor center Y at chord midpoint so posts stay seated into slopes
+    y = Math.min(terrainY, (hPlus + hMinus) * 0.5) - 0.015;
+  } else if (
     (input.entry.id.includes('boulder') || input.entry.id.includes('stone') || isHeavy) &&
     !useCustomSurface &&
     input.entry.placement !== 'water'
@@ -266,7 +368,7 @@ export function resolvePlacementTransform(
     const dhdx = (hx1 - hx0) / (2 * eps);
     const dhdz = (hz1 - hz0) / (2 * eps);
     // Slope normal tilt ~ atan(grad) * 0.30, clamped safely so lanterns remain dignified
-    const maxTilt = input.entry.id.includes('lantern') || input.entry.id.includes('toro') ? 0.06 : 0.28;
+    const maxTilt = input.entry.id.includes('lantern') || input.entry.id.includes('toro') || input.entry.id.includes('doro') ? 0.05 : 0.28;
     tiltX = Math.max(-maxTilt, Math.min(maxTilt, Math.atan(-dhdz) * 0.3));
     tiltZ = Math.max(-maxTilt, Math.min(maxTilt, Math.atan(dhdx) * 0.3));
   }
@@ -282,9 +384,11 @@ export function resolvePlacementTransform(
     x,
     y,
     z,
+    rotY: effectiveRotY,
     tiltX,
     tiltZ,
     pushed,
+    snapped,
     reason: !surfaceValid
       ? 'Bề mặt không phù hợp'
       : hardOverlap

@@ -1,7 +1,12 @@
-import { Aperture, ChevronDown, ChevronUp, Flower2, RotateCcw, Sun, Wind } from 'lucide-react';
+import { Aperture, ChevronDown, ChevronUp, Flame, Flower2, RotateCcw, Sun, Wind } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { computeLightingForTime } from '../garden/lightingMath';
-import { QUALITY_CONFIGS, type GardenSettings, type QualityPreset } from '../garden/types';
+import { computeLightingForTime, getLanternModeLabelVi } from '../garden/lightingMath';
+import {
+  QUALITY_CONFIGS,
+  type GardenSettings,
+  type LanternLightMode,
+  type QualityPreset,
+} from '../garden/types';
 
 interface GardenControlsProps {
   settings: GardenSettings;
@@ -80,7 +85,7 @@ export function GardenControls({
       {/* Collapsible bottom-center Zen control dock (no backdrop-blur over WebGL) */}
       <aside
         aria-label="Bảng điều khiển khu vườn"
-        className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 w-[min(1020px,96vw)] flex flex-col items-center pointer-events-none"
+        className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 w-[min(1160px,96vw)] flex flex-col items-center pointer-events-none"
       >
         <button
           type="button"
@@ -103,7 +108,7 @@ export function GardenControls({
 
         {!collapsed && (
           <div className="pointer-events-auto w-full rounded-xl border border-[#e7dcc7]/18 bg-[#171914]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-            <div className="grid grid-cols-1 md:grid-cols-[auto_1fr_1fr_auto] items-center gap-4 md:gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-[auto_minmax(175px,1fr)_minmax(175px,1fr)_auto] items-center gap-4 md:gap-6">
               {/* Quality Selector */}
               <div className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-medium text-[#d8cfc0]/80">Chất lượng</span>
@@ -189,8 +194,29 @@ export function GardenControls({
                 />
               </div>
 
-              {/* Petals Toggle + Optional DOF + Reset Camera */}
+              {/* Lantern Mode + Petals Toggle + Optional DOF + Reset Camera */}
               <div className="flex flex-wrap items-center justify-end md:justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const order: LanternLightMode[] = ['auto', 'on', 'off'];
+                    const next = order[(order.indexOf(settings.lanternMode) + 1) % order.length];
+                    onChange({ ...settings, lanternMode: next });
+                  }}
+                  aria-label={`Chế độ đèn: ${getLanternModeLabelVi(settings.lanternMode)}`}
+                  title="Chuyển chế độ đèn (Tự động lúc hoàng hôn / Luôn bật / Luôn tắt)"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4b475] ${
+                    settings.lanternMode === 'on'
+                      ? 'border-[#e8aa54]/55 bg-[#463319]/90 text-[#ffe8bd] hover:bg-[#573f1e]'
+                      : settings.lanternMode === 'off'
+                        ? 'border-[#e7dcc7]/15 bg-[#1b1d18]/80 text-[#9c9484] hover:bg-[#272b22] hover:text-[#f8f4ea]'
+                        : 'border-[#d4b475]/40 bg-[#2e291c]/88 text-[#f3e5c3] hover:bg-[#3c3523]'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Đèn: {getLanternModeLabelVi(settings.lanternMode)}</span>
+                </button>
+
                 <button
                   type="button"
                   aria-pressed={settings.showPetals}

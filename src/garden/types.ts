@@ -1,5 +1,7 @@
 export type QualityPreset = 'low' | 'medium' | 'high';
 
+export type LanternLightMode = 'auto' | 'on' | 'off';
+
 export interface GardenSettings {
   quality: QualityPreset;
   /** Hour of day in [5.75, 18.75], default 17.33 (~17:20 golden hour) */
@@ -10,6 +12,8 @@ export interface GardenSettings {
   showPetals: boolean;
   /** Optional light depth-of-field post-processing */
   dofEnabled: boolean;
+  /** Stone & floor lantern lighting mode: automatic at dusk, always on, or always off */
+  lanternMode: LanternLightMode;
 }
 
 export interface QualityConfig {

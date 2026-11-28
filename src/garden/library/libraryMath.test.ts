@@ -25,7 +25,7 @@ const MOCK_CATALOG: CatalogEntry[] = [
   {
     id: 'kasuga-toro',
     name: { vi: 'Đèn đá Kasuga', ja: '春日灯籠', romaji: 'Kasuga-dōrō' },
-    category: 'lanterns-stone',
+    category: 'lanterns',
     tags: ['đèn đá', 'kasuga'],
     desc_vi: 'Đèn đá truyền thống',
     realSize: { w: 0.68, d: 0.68, h: 1.78 },
@@ -44,7 +44,7 @@ const MOCK_CATALOG: CatalogEntry[] = [
   {
     id: 'mossy-boulder',
     name: { vi: 'Đá tảng phủ rêu', ja: '景石', romaji: 'Keiseki' },
-    category: 'lanterns-stone',
+    category: 'stones-gravel',
     tags: ['đá tảng', 'rêu'],
     desc_vi: 'Đá tảng tự nhiên',
     realSize: { w: 0.95, d: 0.78, h: 0.56 },
@@ -312,7 +312,7 @@ test('new categories (stones-gravel, karesansui, water, bridges) filter and sear
     },
   ];
 
-  assert.equal(filterCatalogEntries(extended, 'stones-gravel', '').length, 1);
+  assert.equal(filterCatalogEntries(extended, 'stones-gravel', '').length, 2);
   assert.equal(filterCatalogEntries(extended, 'karesansui', 'vuon kho').length, 1);
   assert.equal(filterCatalogEntries(extended, 'water', '鹿威し').length, 1);
   assert.equal(filterCatalogEntries(extended, 'bridges', 'taiko').length, 1);
@@ -322,4 +322,127 @@ test('new categories (stones-gravel, karesansui, water, bridges) filter and sear
   assert.ok(taiko.realSize.d * taiko.scaleRange[0] <= 2.01);
   assert.ok(taiko.realSize.d * taiko.scaleRange[1] >= 4.99);
 });
+
+test('modular fences snap end-to-end, follow terrain slope along X, and filter new categories', () => {
+  const fenceEntry: CatalogEntry = {
+    id: 'yotsume-gaki',
+    name: { vi: 'Hàng rào tre mắt cáo Yotsume-gaki', ja: '四つ目垣', romaji: 'Yotsume-gaki' },
+    category: 'gates-fences',
+    tags: ['hàng rào', 'tre', 'yotsume-gaki'],
+    desc_vi: 'Hàng rào tre thưa truyền thống',
+    realSize: { w: 1.8, d: 0.14, h: 1.1 },
+    scaleRange: [0.7, 1.45],
+    placement: 'ground',
+    footprint: { type: 'box', w: 1.8, d: 0.22 },
+    variants: 3,
+    aging: true,
+    sacred: false,
+    light: null,
+    tris: 'S',
+    snapEnds: true,
+    adjustableLength: [0.9, 3.6],
+    terrainFollowAxis: 'x',
+    defaultAlign: true,
+    build: () => new THREE.Group(),
+  };
+  const rojiEntry: CatalogEntry = {
+    id: 'andon-lantern',
+    name: { vi: 'Đèn giấy Andon', ja: '行灯', romaji: 'Andon' },
+    category: 'lanterns',
+    tags: ['andon', 'đèn giấy'],
+    desc_vi: 'Đèn khung gỗ bọc giấy shoji',
+    realSize: { w: 0.28, d: 0.28, h: 0.62 },
+    scaleRange: [0.75, 1.35],
+    placement: 'floor',
+    footprint: { type: 'box', w: 0.3, d: 0.3 },
+    variants: 2,
+    aging: false,
+    sacred: false,
+    light: { color: 0xffa74f, intensity: 1.4, distance: 4.5, flicker: true, offset: [0, 0.38, 0] },
+    tris: 'S',
+    build: () => new THREE.Group(),
+  };
+  const benchEntry: CatalogEntry = {
+    id: 'stone-bench',
+    name: { vi: 'Ghế đá nghỉ chân', ja: '石の腰掛け', romaji: 'Ishi-no-koshikake' },
+    category: 'roji',
+    tags: ['lộ địa', 'ghế đá'],
+    desc_vi: 'Ghế đá mộc nghỉ trà thất',
+    realSize: { w: 1.35, d: 0.44, h: 0.42 },
+    scaleRange: [0.75, 1.35],
+    placement: 'ground',
+    footprint: { type: 'box', w: 1.35, d: 0.46 },
+    variants: 3,
+    aging: true,
+    sacred: false,
+    light: null,
+    tris: 'M',
+    heavyStone: true,
+    build: () => new THREE.Group(),
+  };
+
+  const catList = [...MOCK_CATALOG, fenceEntry, rojiEntry, benchEntry];
+  const catMap = new Map(catList.map((e) => [e.id, e]));
+
+  assert.equal(filterCatalogEntries(catList, 'lanterns', '').length, 2);
+  assert.equal(filterCatalogEntries(catList, 'gates-fences', 'yotsume').length, 1);
+  assert.equal(filterCatalogEntries(catList, 'roji', 'ghế đá').length, 1);
+
+  // Floor placement rejects water, accepts floor or dry ground
+  assert.equal(checkPlacementSurfaceValid('floor', 'water', 1.55, 3.65), false);
+  assert.equal(checkPlacementSurfaceValid('floor', 'floor', 1.55, 3.65), true);
+  assert.equal(checkPlacementSurfaceValid('floor', 'ground', -2.5, 5.5), true);
+
+  // End-to-end snapping from an existing rotated fence segment
+  const firstRotY = 0.4;
+  const existingFence: PlacedObjectRecord = {
+    uid: 'fence-1',
+    id: 'yotsume-gaki',
+    variant: 0,
+    seed: 12,
+    pos: [-2.8, 0.25, 4.8],
+    rotY: firstRotY,
+    scale: 1,
+    aging: 0.3,
+    params: { lengthM: 1.8 },
+  };
+  const endDirX = Math.cos(firstRotY);
+  const endDirZ = -Math.sin(firstRotY);
+  const endProbeX = existingFence.pos[0] + endDirX * 0.9;
+  const endProbeZ = existingFence.pos[2] + endDirZ * 0.9;
+
+  const snappedSeg = resolvePlacementTransform({
+    entry: fenceEntry,
+    x: endProbeX + 0.08,
+    z: endProbeZ - 0.05,
+    hitSurface: 'ground',
+    scale: 1,
+    rotY: 0,
+    lengthM: 2.0,
+    existingObjects: [existingFence],
+    catalogMap: catMap,
+  });
+  assert.equal(snappedSeg.valid, true);
+  assert.equal(snappedSeg.snapped, true);
+  assert.ok(Math.abs(snappedSeg.rotY - firstRotY) < 1e-6);
+  const expectedOffset = 0.9 + 1.0 - 0.03;
+  assert.ok(Math.abs(snappedSeg.x - (existingFence.pos[0] + endDirX * expectedOffset)) < 1e-4);
+  assert.ok(Math.abs(snappedSeg.z - (existingFence.pos[2] + endDirZ * expectedOffset)) < 1e-4);
+
+  // Terrain-following slope tilt along local X
+  const slopedSeg = resolvePlacementTransform({
+    entry: fenceEntry,
+    x: -4.2,
+    z: 3.0,
+    hitSurface: 'ground',
+    scale: 1,
+    rotY: 0.2,
+    lengthM: 2.4,
+    existingObjects: [],
+    catalogMap: catMap,
+  });
+  assert.ok(Number.isFinite(slopedSeg.tiltZ));
+  assert.equal(slopedSeg.tiltX, 0);
+});
+
 

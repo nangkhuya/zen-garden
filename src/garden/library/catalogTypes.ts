@@ -2,11 +2,13 @@ import type * as THREE from 'three';
 
 export type CatalogCategory =
   | 'all'
-  | 'lanterns-stone'
   | 'stones-gravel'
   | 'karesansui'
   | 'water'
   | 'bridges'
+  | 'lanterns'
+  | 'gates-fences'
+  | 'roji'
   | 'furniture'
   | 'foliage'
   | 'custom';
@@ -32,6 +34,7 @@ export interface ObjectBuildParams {
   variant: number;
   seed: number;
   aging: number;
+  lengthM?: number;
   [key: string]: unknown;
 }
 
@@ -40,6 +43,8 @@ export interface LightSpec {
   intensity: number;
   distance: number;
   flicker?: boolean;
+  /** Optional local light anchor offset [x, y, z] inside firebox/shade */
+  offset?: [number, number, number];
 }
 
 export interface CatalogEntry {
@@ -63,6 +68,14 @@ export interface CatalogEntry {
   tris: TriangleTier;
   /** True for heavy carved stone or boulders that settle slightly into earth and tilt gently on slopes */
   heavyStone?: boolean;
+  /** Enables end-to-end snapping along local X for modular fences & earthen walls */
+  snapEnds?: boolean;
+  /** Optional adjustable length bounds in meters [min, max] for modular segments */
+  adjustableLength?: [number, number];
+  /** Tilts modular segment along its longitudinal axis to follow terrain slope */
+  terrainFollowAxis?: 'x' | 'z';
+  /** Uses solved orientation (e.g. 0 or snapped angle) instead of random 360° spin on first placement */
+  defaultAlign?: boolean;
   /** Estimated triangles per instance used for scene budget calculation */
   estimatedTris?: number;
   build: (rng: () => number, params: ObjectBuildParams) => THREE.Group;

@@ -1,3 +1,5 @@
+import type { LanternLightMode } from './types';
+
 export interface LightingState {
   /** Sun elevation in degrees above horizon */
   elevationDeg: number;
@@ -34,6 +36,11 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -44,6 +51,30 @@ function lerpRgb(
   t: number,
 ): [number, number, number] {
   return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+}
+
+/**
+ * Computes lantern light intensity factor [0..1.28] from time-of-day and manual toggle:
+ * - 'off': 0 (extinguished)
+ * - 'on': 1.15 (manually lit regardless of sun hour)
+ * - 'auto': 0 during bright midday (7:00..16:00), smoothly kindles at dusk (16:00..18:15) & pre-dawn (<7:00)
+ */
+export function computeLanternLightFactor(
+  timeOfDay: number,
+  mode: LanternLightMode = 'auto',
+): number {
+  if (mode === 'off') return 0;
+  if (mode === 'on') return 1.15;
+  const duskRamp = smoothstep(16.0, 18.15, timeOfDay);
+  const dawnRamp = 1.0 - smoothstep(5.9, 7.05, timeOfDay);
+  const active = Math.max(duskRamp, dawnRamp);
+  return active <= 0.005 ? 0 : active * 1.25;
+}
+
+export function getLanternModeLabelVi(mode: LanternLightMode): string {
+  if (mode === 'on') return 'Bật';
+  if (mode === 'off') return 'Tắt';
+  return 'Tự động';
 }
 
 export function formatTimeClock(hour: number): string {

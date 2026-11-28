@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { computeLanternLightFactor } from '../lightingMath';
 import { fbm3D, mulberry32, seededRange } from '../noise';
 import type { ProceduralTexturePack } from '../proceduralTextures';
 import type { ObjectBuildParams } from './catalogTypes';
@@ -180,8 +181,17 @@ function createHaloSpriteTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function safeMergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const normalized = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  const merged = mergeGeometries(normalized, false);
+  for (let i = 0; i < parts.length; i++) {
+    if (normalized[i] !== parts[i]) normalized[i].dispose();
+  }
+  return merged;
+}
+
 let sharedHaloTex: THREE.CanvasTexture | null = null;
-function getHaloTexture(): THREE.CanvasTexture {
+export function getHaloTexture(): THREE.CanvasTexture {
   if (!sharedHaloTex) sharedHaloTex = createHaloSpriteTexture();
   return sharedHaloTex;
 }
@@ -370,14 +380,24 @@ export function buildKasugaLantern(
 
   // Per-instance natural scale & flicker phase
   const phase = seededRange(rng, 0, Math.PI * 2);
-  group.userData.updateAnimation = (elapsed: number, timeOfDay: number) => {
-    const duskBoost = Math.max(0.5, Math.min(1.45, (timeOfDay - 14.0) * 0.25 + 0.55));
+  group.userData.updateAnimation = (
+    elapsed: number,
+    timeOfDay: number,
+    lightFactor?: number,
+  ) => {
+    const lf = lightFactor ?? computeLanternLightFactor(timeOfDay, 'auto');
+    if (lf <= 0.01) {
+      flameMat.emissiveIntensity = 0;
+      halo.visible = false;
+      return;
+    }
+    halo.visible = true;
     const flicker =
       1.0 +
-      Math.sin(elapsed * 5.2 + phase) * 0.055 +
-      Math.sin(elapsed * 12.1 + phase * 1.7) * 0.03;
-    flameMat.emissiveIntensity = 2.9 * duskBoost * flicker;
-    haloMat.opacity = 0.4 * duskBoost * flicker;
+      Math.sin(elapsed * 5.2 + phase) * 0.06 +
+      Math.sin(elapsed * 12.1 + phase * 1.7) * 0.035;
+    flameMat.emissiveIntensity = 3.1 * lf * flicker;
+    haloMat.opacity = Math.min(0.85, 0.44 * lf * flicker);
   };
 
   attachGroupLifecycle(group, agingUniform, [stoneMat, flameMat, haloMat], release, cacheKey);

@@ -71,6 +71,7 @@ interface GardenCanvasProps {
     x: number,
     y: number,
     z: number,
+    rotY: number,
     tiltX: number,
     tiltZ: number,
     keepPlacing: boolean,
@@ -446,6 +447,7 @@ export function GardenCanvas({
             z: attached.position.z,
             scale: nextScale,
             rotY: attached.rotation.y,
+            lengthM: typeof rec.params?.lengthM === 'number' ? rec.params.lengthM : undefined,
             existingObjects: placedObjectsRef.current,
             catalogMap: catMap,
             ignoreUid: uid,
@@ -453,6 +455,7 @@ export function GardenCanvas({
             gridStep: s.gridStep,
           });
           attached.position.set(solved.x, solved.y, solved.z);
+          if (solved.snapped) attached.rotation.y = solved.rotY;
           attached.rotation.x = solved.tiltX;
           attached.rotation.z = solved.tiltZ;
         } else if (s.gridSnap) {
@@ -461,6 +464,22 @@ export function GardenCanvas({
       } else if (transformModeRef.current === 'rotate') {
         if (s.angleSnap) {
           attached.rotation.y = snapAngleRad(attached.rotation.y, s.angleStepDeg);
+        }
+        if (entry.terrainFollowAxis) {
+          const solved = resolvePlacementTransform({
+            entry,
+            x: attached.position.x,
+            z: attached.position.z,
+            scale: nextScale,
+            rotY: attached.rotation.y,
+            lengthM: typeof rec.params?.lengthM === 'number' ? rec.params.lengthM : undefined,
+            existingObjects: placedObjectsRef.current,
+            catalogMap: catMap,
+            ignoreUid: uid,
+          });
+          attached.position.y = solved.y;
+          attached.rotation.x = solved.tiltX;
+          attached.rotation.z = solved.tiltZ;
         }
       }
       libraryManager.updateSelectionHighlight(uid);
@@ -589,17 +608,33 @@ export function GardenCanvas({
     const raycastSurfaceAtClient = (
       clientX: number,
       clientY: number,
+      includePlacedSurfaces = false,
     ): { point: THREE.Vector3; surfaceType: string | undefined } | null => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(raycastSurfaces, true);
+      const targets = includePlacedSurfaces
+        ? [...raycastSurfaces, libraryManager.placedRoot]
+        : raycastSurfaces;
+      const hits = raycaster.intersectObjects(targets, true);
       if (hits.length === 0) return null;
+      const hitObj = hits[0].object;
+      let surfaceType = getHitSurfaceType(hitObj);
+      if (!surfaceType && includePlacedSurfaces) {
+        let cur: THREE.Object3D | null = hitObj;
+        while (cur && cur !== libraryManager.placedRoot) {
+          if (typeof cur.userData.libraryUid === 'string') {
+            surfaceType = 'surface';
+            break;
+          }
+          cur = cur.parent;
+        }
+      }
       return {
         point: hits[0].point,
-        surfaceType: getHitSurfaceType(hits[0].object),
+        surfaceType,
       };
     };
 
@@ -625,7 +660,8 @@ export function GardenCanvas({
       const entry = catalogRef.current.find((c) => c.id === placeId);
       if (!entry) return;
 
-      const hit = raycastSurfaceAtClient(clientX, clientY);
+      const includePlaced = entry.placement === 'floor' || entry.placement === 'surface';
+      const hit = raycastSurfaceAtClient(clientX, clientY, includePlaced);
       if (!hit) {
         libraryManager.setGhostPreview(null, 0, null);
         libraryManager.setBrushRing(false);
@@ -665,7 +701,7 @@ export function GardenCanvas({
         x: solved.x,
         y: solved.y,
         z: solved.z,
-        rotY: 0,
+        rotY: solved.rotY,
         scale: 1.0,
         tiltX: solved.tiltX,
         tiltZ: solved.tiltZ,
@@ -731,7 +767,8 @@ export function GardenCanvas({
       if (placeId) {
         const entry = catalogRef.current.find((c) => c.id === placeId);
         if (!entry || entry.placement === 'scatter') return;
-        const hit = raycastSurfaceAtClient(e.clientX, e.clientY);
+        const includePlaced = entry.placement === 'floor' || entry.placement === 'surface';
+        const hit = raycastSurfaceAtClient(e.clientX, e.clientY, includePlaced);
         if (!hit) return;
 
         const catMap = new Map(catalogRef.current.map((c) => [c.id, c]));
@@ -755,6 +792,7 @@ export function GardenCanvas({
             solved.x,
             solved.y,
             solved.z,
+            solved.rotY,
             solved.tiltX,
             solved.tiltZ,
             e.shiftKey,
@@ -775,7 +813,11 @@ export function GardenCanvas({
 
     const onDrop = (e: DragEvent) => {
       e.preventDefault();
-      const hit = raycastSurfaceAtClient(e.clientX, e.clientY);
+      const itemId = e.dataTransfer?.getData('application/x-garden-item');
+      const dropEntry = itemId ? catalogRef.current.find((c) => c.id === itemId) : undefined;
+      const includePlaced =
+        dropEntry?.placement === 'floor' || dropEntry?.placement === 'surface';
+      const hit = raycastSurfaceAtClient(e.clientX, e.clientY, Boolean(includePlaced));
       const dropX = hit ? hit.point.x : 0.2;
       const dropZ = hit ? hit.point.z : 2.6;
       const dropY = hit ? hit.point.y : groundHeightAt(dropX, dropZ);
@@ -788,17 +830,14 @@ export function GardenCanvas({
         return;
       }
 
-      const itemId = e.dataTransfer?.getData('application/x-garden-item');
-      if (itemId) {
-        const entry = catalogRef.current.find((c) => c.id === itemId);
-        if (!entry) return;
-        if (entry.placement === 'scatter') {
-          callbacksRef.current.onPaintScatter(entry.id, dropX, dropZ);
+      if (dropEntry) {
+        if (dropEntry.placement === 'scatter') {
+          callbacksRef.current.onPaintScatter(dropEntry.id, dropX, dropZ);
           return;
         }
         const catMap = new Map(catalogRef.current.map((c) => [c.id, c]));
         const solved = resolvePlacementTransform({
-          entry,
+          entry: dropEntry,
           x: dropX,
           z: dropZ,
           surfaceY: dropY,
@@ -812,10 +851,11 @@ export function GardenCanvas({
         });
         if (solved.valid) {
           callbacksRef.current.onPlaceObject(
-            entry,
+            dropEntry,
             solved.x,
             solved.y,
             solved.z,
+            solved.rotY,
             solved.tiltX,
             solved.tiltZ,
             false,
@@ -1043,13 +1083,13 @@ export function GardenCanvas({
 
       terrainRig.updateTime(elapsed);
       waterRig.update(elapsed, currentSettings.windStrength, _sunDir, _sunCol);
-      lanternsRig.update(elapsed, currentSettings.timeOfDay);
+      lanternsRig.update(elapsed, currentSettings.timeOfDay, currentSettings.lanternMode);
       minkaRig.update(elapsed, currentSettings.timeOfDay);
       koiRig.update(dt, elapsed);
       sakuraRig.update(elapsed, currentSettings.windStrength, _sunDir, _sunCol);
       undergrowthRig.update(elapsed, currentSettings.windStrength, _sunDir, _sunCol);
       petalsRig.update(elapsed, currentSettings.windStrength, _sunDir, _sunCol);
-      libraryManager.update(elapsed, currentSettings.timeOfDay);
+      libraryManager.update(elapsed, currentSettings.timeOfDay, currentSettings.lanternMode);
       atmosphereRig.updateAnimation(
         elapsed,
         currentSettings.windStrength,

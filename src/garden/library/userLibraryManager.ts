@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { computeLanternLightFactor } from '../lightingMath';
 import { mulberry32 } from '../noise';
 import type { ProceduralTexturePack } from '../proceduralTextures';
 import { groundHeightAt } from '../terrainMath';
+import type { LanternLightMode } from '../types';
 import type {
   CatalogEntry,
   PlacedObjectRecord,
@@ -14,6 +16,7 @@ interface ActiveObjectInstance {
   id: string;
   variant: number;
   seed: number;
+  lengthM?: number;
   group: THREE.Group;
   light?: THREE.PointLight;
   baseIntensity?: number;
@@ -298,11 +301,14 @@ export class UserLibrarySceneManager {
       if (!entry) continue;
 
       let inst = this.instances.get(rec.uid);
+      const recLengthM =
+        typeof rec.params?.lengthM === 'number' ? rec.params.lengthM : undefined;
       const needsRebuild =
         !inst ||
         inst.id !== rec.id ||
         inst.variant !== rec.variant ||
-        inst.seed !== rec.seed;
+        inst.seed !== rec.seed ||
+        inst.lengthM !== recLengthM;
 
       if (needsRebuild) {
         if (inst) {
@@ -335,7 +341,8 @@ export class UserLibrarySceneManager {
             entry.light.distance,
             1.7,
           );
-          light.position.set(0, entry.realSize.h * 0.72, 0);
+          const off = entry.light.offset ?? [0, entry.realSize.h * 0.72, 0];
+          light.position.set(off[0], off[1], off[2]);
           group.add(light);
         }
 
@@ -345,6 +352,7 @@ export class UserLibrarySceneManager {
           id: rec.id,
           variant: rec.variant,
           seed: rec.seed,
+          lengthM: recLengthM,
           group,
           light,
           baseIntensity: entry.light?.intensity,
@@ -517,19 +525,29 @@ export class UserLibrarySceneManager {
     mat.color.setHex(eraser ? 0xeb6459 : 0x7fd88d);
   }
 
-  public update(elapsed: number, timeOfDay: number): void {
-    const duskBoost = Math.max(0.5, Math.min(1.45, (timeOfDay - 14.0) * 0.25 + 0.55));
+  public update(
+    elapsed: number,
+    timeOfDay: number,
+    lanternMode: LanternLightMode = 'auto',
+  ): void {
+    const lightFactor = computeLanternLightFactor(timeOfDay, lanternMode);
     for (const inst of this.instances.values()) {
       if (!inst.group.visible) continue;
       if (typeof inst.group.userData.updateAnimation === 'function') {
-        inst.group.userData.updateAnimation(elapsed, timeOfDay);
+        inst.group.userData.updateAnimation(elapsed, timeOfDay, lightFactor);
       }
       if (inst.light && inst.baseIntensity !== undefined) {
-        const flicker =
-          1.0 +
-          Math.sin(elapsed * 5.2 + inst.phase) * 0.06 +
-          Math.sin(elapsed * 11.7 + inst.phase) * 0.03;
-        inst.light.intensity = inst.baseIntensity * duskBoost * flicker;
+        if (lightFactor <= 0.01) {
+          inst.light.visible = false;
+          inst.light.intensity = 0;
+        } else {
+          inst.light.visible = true;
+          const flicker =
+            1.0 +
+            Math.sin(elapsed * 5.2 + inst.phase) * 0.06 +
+            Math.sin(elapsed * 11.7 + inst.phase) * 0.03;
+          inst.light.intensity = inst.baseIntensity * lightFactor * flicker;
+        }
       }
     }
     if (this.selectionBox && this.selectionBox.visible) {

@@ -197,3 +197,15 @@ test('adaptive quality automatically lowers effects when FPS drops below 40', as
   assert.ok(state.level >= 1);
 });
 
+test('lantern light factor turns on automatically at dusk and obeys manual overrides', async () => {
+  const { computeLanternLightFactor } = await import('./lightingMath');
+  assert.equal(computeLanternLightFactor(12.0, 'auto'), 0);
+  const golden = computeLanternLightFactor(17.33, 'auto');
+  const dusk = computeLanternLightFactor(18.3, 'auto');
+  assert.ok(golden > 0.5 && golden < dusk, `Expected golden factor >0.5 and <dusk, got ${golden}`);
+  assert.ok(dusk > 1.0, `Expected dusk factor >1.0, got ${dusk}`);
+  assert.equal(computeLanternLightFactor(18.3, 'off'), 0);
+  assert.ok(computeLanternLightFactor(12.0, 'on') > 1.0);
+});
+
+

@@ -359,6 +359,48 @@ export function InspectorOutlinerPanel({
                   />
                 </div>
 
+                {/* Adjustable segment length for modular fences / earthen walls */}
+                {selectedEntry.adjustableLength && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] text-[#cfc6b4]">
+                      <label htmlFor="insp-length-m">Chiều dài đoạn</label>
+                      <span className="tabular-nums">
+                        {(typeof selectedObject.params?.lengthM === 'number'
+                          ? selectedObject.params.lengthM
+                          : selectedEntry.realSize.w
+                        ).toFixed(2)}{' '}
+                        m
+                      </span>
+                    </div>
+                    <input
+                      id="insp-length-m"
+                      type="range"
+                      min={selectedEntry.adjustableLength[0]}
+                      max={selectedEntry.adjustableLength[1]}
+                      step={0.1}
+                      disabled={Boolean(selectedObject.locked)}
+                      value={
+                        typeof selectedObject.params?.lengthM === 'number'
+                          ? selectedObject.params.lengthM
+                          : selectedEntry.realSize.w
+                      }
+                      onChange={(e) =>
+                        onUpdateSelected(
+                          {
+                            params: {
+                              ...(selectedObject.params || {}),
+                              lengthM: parseFloat(e.target.value),
+                            },
+                          },
+                          false,
+                        )
+                      }
+                      onPointerUp={() => onUpdateSelected({}, true)}
+                      className="zen-slider w-full h-4 disabled:opacity-45"
+                    />
+                  </div>
+                )}
+
                 {/* Scale clamped to scaleRange */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-[11px] text-[#cfc6b4]">

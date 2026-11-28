@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { computeLanternLightFactor } from './lightingMath';
 import { fbm3D } from './noise';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import { groundHeightAt } from './terrainMath';
+import type { LanternLightMode } from './types';
 
 export interface LanternsRig {
   group: THREE.Group;
-  update: (elapsed: number, timeOfDay: number) => void;
+  update: (elapsed: number, timeOfDay: number, lanternMode?: LanternLightMode) => void;
   dispose: () => void;
 }
 
@@ -144,6 +146,7 @@ export function createLanternsRig(textures: ProceduralTexturePack): LanternsRig 
   disposables.push(haloTex, haloMat);
 
   const lanternLights: Array<{ light: THREE.PointLight; baseIntensity: number; phase: number }> = [];
+  const halos: THREE.Sprite[] = [];
 
   const addBoxMember = (
     parent: THREE.Group,
@@ -202,6 +205,7 @@ export function createLanternsRig(textures: ProceduralTexturePack): LanternsRig 
     halo1.position.set(0, 0.37, 0);
     halo1.scale.set(0.78, 0.78, 0.78);
     yukimi.add(halo1);
+    halos.push(halo1);
 
     addBoxMember(yukimi, kasaGeom, 0, 0.54, 0, Math.PI / 6);
     const hoju1 = addBoxMember(yukimi, hojuGeom, 0, 0.65, 0);
@@ -248,6 +252,7 @@ export function createLanternsRig(textures: ProceduralTexturePack): LanternsRig 
     halo2.position.set(0, 0.93, 0);
     halo2.scale.set(0.86, 0.86, 0.86);
     tall.add(halo2);
+    halos.push(halo2);
 
     addBoxMember(tall, kasaGeom, 0, 1.11, 0, Math.PI / 6);
     const hoju2 = addBoxMember(tall, hojuGeom, 0, 1.23, 0);
@@ -261,19 +266,30 @@ export function createLanternsRig(textures: ProceduralTexturePack): LanternsRig 
 
   return {
     group,
-    update: (elapsed: number, timeOfDay: number) => {
-      // Subtle organic lantern flame flicker; glows richer toward golden hour & dusk
-      const twilightBoost = Math.max(0.45, Math.min(1.4, (timeOfDay - 14.5) * 0.25 + 0.55));
+    update: (elapsed: number, timeOfDay: number, lanternMode: LanternLightMode = 'auto') => {
+      const lf = computeLanternLightFactor(timeOfDay, lanternMode);
+      const isLit = lf > 0.01;
+      for (const h of halos) h.visible = isLit;
+      if (!isLit) {
+        flameCoreMat.emissiveIntensity = 0;
+        for (const item of lanternLights) {
+          item.light.visible = false;
+          item.light.intensity = 0;
+        }
+        return;
+      }
+
       const flickerA = Math.sin(elapsed * 5.7) * 0.055 + Math.sin(elapsed * 13.1) * 0.03;
-      flameCoreMat.emissiveIntensity = (3.2 + flickerA * 4.5) * twilightBoost;
-      haloMat.opacity = Math.min(0.88, (0.52 + flickerA * 0.8) * twilightBoost);
+      flameCoreMat.emissiveIntensity = (3.2 + flickerA * 4.5) * lf;
+      haloMat.opacity = Math.min(0.88, (0.52 + flickerA * 0.8) * lf);
 
       for (const item of lanternLights) {
+        item.light.visible = true;
         const f =
           1.0 +
           Math.sin(elapsed * 6.3 + item.phase) * 0.06 +
           Math.sin(elapsed * 14.9 + item.phase * 1.7) * 0.035;
-        item.light.intensity = item.baseIntensity * f * twilightBoost;
+        item.light.intensity = item.baseIntensity * f * lf;
       }
     },
     dispose: () => {
