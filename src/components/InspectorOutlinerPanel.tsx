@@ -18,7 +18,7 @@ import {
   Unlock,
   User,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   CatalogEntry,
   PlacedObjectRecord,
@@ -53,6 +53,8 @@ interface InspectorOutlinerPanelProps {
   onClearScatterId: (id: string) => void;
   onUndo: () => void;
   onRedo: () => void;
+  forceCollapseSignal?: number;
+  onOpenMobile?: () => void;
 }
 
 export function InspectorOutlinerPanel({
@@ -80,9 +82,17 @@ export function InspectorOutlinerPanel({
   onClearScatterId,
   onUndo,
   onRedo,
+  forceCollapseSignal,
+  onOpenMobile,
 }: InspectorOutlinerPanelProps) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'inspector' | 'outliner'>('inspector');
+
+  useEffect(() => {
+    if (forceCollapseSignal && window.innerWidth < 768) {
+      setOpen(false);
+    }
+  }, [forceCollapseSignal]);
 
   const isEffectiveOpen = open || Boolean(selectedObject);
   const currentTab = selectedObject ? activeTab : 'outliner';
@@ -92,9 +102,9 @@ export function InspectorOutlinerPanel({
     : 0;
 
   return (
-    <div className="fixed top-4 right-3 sm:right-4 z-20 flex flex-col items-end gap-2 pointer-events-none">
+    <div className="fixed top-3 sm:top-4 right-2.5 sm:right-4 z-20 flex flex-col items-end gap-2 pointer-events-none">
       {/* Compact top-right utility strip: Undo/Redo, 1.65m Human Scale Toggle, Outliner trigger */}
-      <div className="pointer-events-auto flex items-center justify-end gap-1.5">
+      <div className="pointer-events-auto flex items-center justify-end gap-1 sm:gap-1.5">
         <div className="inline-flex items-center rounded-xl border border-[#e7dcc7]/18 bg-[#161813]/92 p-0.5 sm:p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
           <button
             type="button"
@@ -137,10 +147,16 @@ export function InspectorOutlinerPanel({
 
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            setOpen((o) => {
+              const next = !o;
+              if (next && window.innerWidth < 768) onOpenMobile?.();
+              return next;
+            });
+          }}
           aria-expanded={isEffectiveOpen}
           aria-label="Danh sách trong cảnh"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#e7dcc7]/18 bg-[#161813]/92 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-[#f3efe6] shadow-[0_8px_24px_rgba(0,0,0,0.4)] hover:bg-[#1f231b] transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#d4b475]"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#e7dcc7]/18 bg-[#161813]/92 px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-[#f3efe6] shadow-[0_8px_24px_rgba(0,0,0,0.4)] hover:bg-[#1f231b] transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#d4b475]"
         >
           <ListTree className="w-3.5 h-3.5 text-[#9ebea6]" aria-hidden="true" />
           <span className="hidden sm:inline">
@@ -161,7 +177,7 @@ export function InspectorOutlinerPanel({
       {isEffectiveOpen && (
         <aside
           aria-label="Thanh kiểm tra và danh sách trong cảnh"
-          className="pointer-events-auto w-[min(300px,calc(100vw-24px))] max-h-[calc(100vh-200px)] flex flex-col rounded-xl border border-[#e7dcc7]/20 bg-[#161813]/94 text-[#f3efe6] shadow-[0_14px_40px_rgba(0,0,0,0.52)] overflow-hidden"
+          className="pointer-events-auto w-[min(300px,calc(100vw-24px))] max-h-[calc(100vh-132px)] sm:max-h-[calc(100vh-200px)] flex flex-col rounded-xl border border-[#e7dcc7]/20 bg-[#161813]/94 text-[#f3efe6] shadow-[0_14px_40px_rgba(0,0,0,0.52)] overflow-hidden"
         >
           {/* Tabs */}
           <div className="flex items-center gap-1 px-3 py-2 border-b border-[#e7dcc7]/12">
@@ -338,7 +354,7 @@ export function InspectorOutlinerPanel({
                         false,
                       )
                     }
-                    onMouseUp={() => onUpdateSelected({}, true)}
+                    onPointerUp={() => onUpdateSelected({}, true)}
                     className="zen-slider w-full h-4 disabled:opacity-45"
                   />
                 </div>
@@ -360,7 +376,7 @@ export function InspectorOutlinerPanel({
                     onChange={(e) =>
                       onUpdateSelected({ scale: parseFloat(e.target.value) }, false)
                     }
-                    onMouseUp={() => onUpdateSelected({}, true)}
+                    onPointerUp={() => onUpdateSelected({}, true)}
                     className="zen-slider w-full h-4 disabled:opacity-45"
                   />
                 </div>
@@ -384,7 +400,7 @@ export function InspectorOutlinerPanel({
                       onChange={(e) =>
                         onUpdateSelected({ aging: parseFloat(e.target.value) }, false)
                       }
-                      onMouseUp={() => onUpdateSelected({}, true)}
+                      onPointerUp={() => onUpdateSelected({}, true)}
                       className="zen-slider w-full h-4"
                     />
                   </div>

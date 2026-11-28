@@ -209,3 +209,31 @@ test('triangle budget estimator flags overBudget when exceeding quality threshol
   const highBudget = estimateTriangleBudget(many, {}, MOCK_MAP, 'high');
   assert.equal(highBudget.overBudget, false);
 });
+
+test('placement engine pushes objects clear of actual tall lantern and right sakura trunk', () => {
+  const nearLantern = resolvePlacementTransform({
+    entry: MOCK_CATALOG[1],
+    x: 2.3,
+    z: -0.05,
+    hitSurface: 'ground',
+    scale: 1,
+    rotY: 0,
+    existingObjects: [],
+    catalogMap: MOCK_MAP,
+  });
+  assert.equal(nearLantern.pushed, true);
+  assert.ok(Math.hypot(nearLantern.x - 2.28, nearLantern.z + 0.05) >= 0.8);
+
+  const nearSakura = resolvePlacementTransform({
+    entry: MOCK_CATALOG[0],
+    x: 4.16,
+    z: -1.14,
+    hitSurface: 'ground',
+    scale: 1,
+    rotY: 0,
+    existingObjects: [],
+    catalogMap: MOCK_MAP,
+  });
+  assert.equal(nearSakura.pushed, true);
+  assert.ok(Math.hypot(nearSakura.x - 4.15, nearSakura.z + 1.15) >= 0.78);
+});

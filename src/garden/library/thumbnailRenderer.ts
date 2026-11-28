@@ -14,10 +14,10 @@ export class LibraryThumbnailCache {
   private size = 144;
 
   constructor() {
-    const hemi = new THREE.HemisphereLight(0xf6eedf, 0x2b3326, 1.25);
-    const key = new THREE.DirectionalLight(0xffdfb0, 1.85);
+    const hemi = new THREE.HemisphereLight(0xfaf2e4, 0x3b4434, 1.65);
+    const key = new THREE.DirectionalLight(0xffe4bc, 2.35);
     key.position.set(2.4, 3.2, 2.6);
-    const rim = new THREE.DirectionalLight(0x9fb8d0, 0.65);
+    const rim = new THREE.DirectionalLight(0xb2cbe4, 0.95);
     rim.position.set(-2.2, 1.4, -2.0);
     this.scene.add(hemi, key, rim);
   }

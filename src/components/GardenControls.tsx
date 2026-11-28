@@ -7,6 +7,8 @@ interface GardenControlsProps {
   settings: GardenSettings;
   onChange: (next: GardenSettings) => void;
   onResetCamera: () => void;
+  forceCollapseSignal?: number;
+  onExpandMobile?: () => void;
 }
 
 const QUALITY_ORDER: QualityPreset[] = ['low', 'medium', 'high'];
@@ -18,7 +20,13 @@ function getWindLabelVi(wind: number): string {
   return 'Gió mạnh';
 }
 
-export function GardenControls({ settings, onChange, onResetCamera }: GardenControlsProps) {
+export function GardenControls({
+  settings,
+  onChange,
+  onResetCamera,
+  forceCollapseSignal,
+  onExpandMobile,
+}: GardenControlsProps) {
   const [collapsed, setCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
@@ -26,6 +34,22 @@ export function GardenControls({ settings, onChange, onResetCamera }: GardenCont
   const lighting = computeLightingForTime(settings.timeOfDay);
   const windPercent = Math.round((settings.windStrength / 1.5) * 100);
   const windLabel = getWindLabelVi(settings.windStrength);
+
+  useEffect(() => {
+    if (forceCollapseSignal && window.innerWidth < 768) {
+      setCollapsed(true);
+    }
+  }, [forceCollapseSignal]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 768) {
+        setCollapsed(true);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -44,11 +68,11 @@ export function GardenControls({ settings, onChange, onResetCamera }: GardenCont
   return (
     <>
       {/* Quiet top-left Vietnamese title — unboxed typography with seamless radial shadow */}
-      <header className="pointer-events-none fixed top-0 left-0 z-10 select-none px-7 pt-5 pb-16 pr-24 bg-[radial-gradient(closest-side_at_30%_30%,rgba(14,16,13,0.48)_0%,rgba(14,16,13,0.18)_55%,transparent_100%)]">
-        <h1 className="font-display text-2xl sm:text-3xl font-medium tracking-tight text-[#faf6ed] drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)]">
+      <header className="pointer-events-none fixed top-0 left-0 z-10 select-none px-3.5 pt-3 pb-8 pr-6 sm:px-7 sm:pt-5 sm:pb-16 sm:pr-24 bg-[radial-gradient(closest-side_at_30%_30%,rgba(14,16,13,0.52)_0%,rgba(14,16,13,0.18)_55%,transparent_100%)]">
+        <h1 className="font-display text-xl sm:text-3xl font-medium tracking-tight text-[#faf6ed] drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)]">
           Tĩnh Viên
         </h1>
-        <p className="text-xs text-[#efe7d8]/92 tracking-wide drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">
+        <p className="text-[11px] sm:text-xs text-[#efe7d8]/92 tracking-wide drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">
           Vườn Nhật Bản · {lighting.clockLabel} · {lighting.phaseLabelVi}
         </p>
       </header>
@@ -60,7 +84,15 @@ export function GardenControls({ settings, onChange, onResetCamera }: GardenCont
       >
         <button
           type="button"
-          onClick={() => setCollapsed((c) => !c)}
+          onClick={() => {
+            setCollapsed((c) => {
+              const next = !c;
+              if (!next && window.innerWidth < 768) {
+                onExpandMobile?.();
+              }
+              return next;
+            });
+          }}
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Mở bảng điều khiển' : 'Thu gọn bảng điều khiển'}
           className="pointer-events-auto mb-1.5 inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 border-[#e7dcc7]/20 bg-[#171914]/88 px-3.5 py-1.5 text-xs font-medium text-[#e9e1d2] hover:text-[#f8f4ea] hover:bg-[#1f221b]/95 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4b475]"

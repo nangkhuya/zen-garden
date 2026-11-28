@@ -403,9 +403,11 @@ export function GardenCanvas({
     scene.add(transformControls.getHelper());
 
     let isGizmoDragging = false;
+    let didTransformChange = false;
     transformControls.addEventListener('dragging-changed', (event) => {
       const dragging = Boolean((event as { value?: boolean }).value);
       isGizmoDragging = dragging;
+      if (dragging) didTransformChange = false;
       controls.enabled = !dragging;
     });
 
@@ -419,9 +421,17 @@ export function GardenCanvas({
       const entry = catMap.get(rec.id);
       if (!entry) return;
 
+      didTransformChange = true;
       const s = snapRef.current;
-      let nextScale = THREE.MathUtils.clamp(
-        attached.scale.x,
+      const sx = attached.scale.x;
+      const sy = attached.scale.y;
+      const sz = attached.scale.z;
+      const dx = Math.abs(sx - rec.scale);
+      const dy = Math.abs(sy - rec.scale);
+      const dz = Math.abs(sz - rec.scale);
+      const activeScale = dy > dx && dy >= dz ? sy : dz > dx ? sz : sx;
+      const nextScale = THREE.MathUtils.clamp(
+        activeScale,
         entry.scaleRange[0],
         entry.scaleRange[1],
       );
@@ -457,6 +467,8 @@ export function GardenCanvas({
     });
 
     transformControls.addEventListener('mouseUp', () => {
+      if (!didTransformChange) return;
+      didTransformChange = false;
       const attached = transformControls.object;
       const uid = selectedUidRef.current;
       if (!attached || !uid) return;

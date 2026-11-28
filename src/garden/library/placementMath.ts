@@ -16,11 +16,11 @@ import type {
 
 export const SCENE_FIXED_OBSTACLES: Array<{ x: number; z: number; radius: number }> = [
   { x: -5.55, z: 1.05, radius: 0.55 }, // Left sakura trunk
-  { x: 4.55, z: -0.95, radius: 0.52 }, // Right sakura trunk
+  { x: 4.15, z: -1.15, radius: 0.52 }, // Right sakura trunk
   { x: 1.05, z: -9.2, radius: 2.9 },   // Minka tea house
-  { x: -1.65, z: 1.9, radius: 1.0 },   // Bridge west abutment
-  { x: -0.45, z: 2.55, radius: 0.9 },  // Bridge east abutment
-  { x: 1.35, z: 0.05, radius: 0.42 },  // Built-in tachi-gata lantern
+  { x: -2.75, z: 3.45, radius: 0.9 },  // Bridge south-west abutment
+  { x: -0.25, z: 0.95, radius: 0.9 },  // Bridge north-east abutment
+  { x: 2.28, z: -0.05, radius: 0.45 }, // Built-in tachi-gata lantern
   { x: -1.12, z: -0.58, radius: 0.42 }, // Built-in yukimi-gata lantern
 ];
 

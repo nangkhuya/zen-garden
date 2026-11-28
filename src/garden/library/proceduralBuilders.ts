@@ -327,25 +327,33 @@ export function buildKasugaLantern(
     [hojuG, yHoju, 0],
   ];
 
+  const body = new THREE.Group();
+  body.scale.set(
+    seededRange(rng, 0.93, 1.07),
+    seededRange(rng, 0.94, 1.07),
+    seededRange(rng, 0.93, 1.07),
+  );
+  group.add(body);
+
   for (const [g, py, ry] of parts) {
     const m = new THREE.Mesh(g, stoneMat);
     m.position.y = py;
     m.rotation.y = ry;
     m.castShadow = true;
     m.receiveShadow = true;
-    group.add(m);
+    body.add(m);
   }
 
   const flameMesh = new THREE.Mesh(flameG, flameMat);
   flameMesh.position.y = yFire - 0.01;
-  group.add(flameMesh);
+  body.add(flameMesh);
 
   const halo = new THREE.Sprite(haloMat);
   halo.position.y = yFire - 0.01;
   halo.scale.set(0.62, 0.62, 0.62);
-  group.add(halo);
+  body.add(halo);
 
-  // Per-instance natural scale & tilt imperfection
+  // Per-instance natural scale & flicker phase
   const phase = seededRange(rng, 0, Math.PI * 2);
   group.userData.updateAnimation = (elapsed: number, timeOfDay: number) => {
     const duskBoost = Math.max(0.5, Math.min(1.45, (timeOfDay - 14.0) * 0.25 + 0.55));
@@ -597,6 +605,11 @@ export function buildWoodenBench(
   });
 
   const mesh = new THREE.Mesh(geometries[0], mat);
+  mesh.scale.set(
+    seededRange(rng, 0.94, 1.06),
+    seededRange(rng, 0.94, 1.06),
+    seededRange(rng, 0.94, 1.06),
+  );
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   group.add(mesh);
@@ -848,7 +861,14 @@ export function buildTsukubaiBasin(
   pebblesMesh.castShadow = true;
   pebblesMesh.receiveShadow = true;
 
-  group.add(basinMesh, waterMesh, bambooMesh, pebblesMesh);
+  const body = new THREE.Group();
+  body.scale.set(
+    seededRange(rng, 0.92, 1.08),
+    seededRange(rng, 0.93, 1.07),
+    seededRange(rng, 0.92, 1.08),
+  );
+  body.add(basinMesh, waterMesh, bambooMesh, pebblesMesh);
+  group.add(body);
 
   attachGroupLifecycle(
     group,

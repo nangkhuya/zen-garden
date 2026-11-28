@@ -95,6 +95,9 @@ export default function App() {
     eraser: false,
   });
   const [humanRefVisible, setHumanRefVisible] = useState(false);
+  const [collapseLibrarySig, setCollapseLibrarySig] = useState(0);
+  const [collapseInspectorSig, setCollapseInspectorSig] = useState(0);
+  const [collapseControlsSig, setCollapseControlsSig] = useState(0);
 
   // 50-step Undo/Redo command history
   const [history, setHistory] = useState(() => createHistoryState(50));
@@ -601,6 +604,10 @@ export default function App() {
         onSelectPlaceItem={(entry) => {
           setSelectedUid(null);
           setActivePlaceItemId(entry?.id ?? null);
+          if (entry && window.innerWidth < 768) {
+            setCollapseLibrarySig((n) => n + 1);
+            setCollapseControlsSig((n) => n + 1);
+          }
         }}
         onBrushChange={setBrushSettings}
         onClearScatterForItem={handleClearScatterId}
@@ -608,6 +615,11 @@ export default function App() {
         onImportJsonFile={handleImportJsonFile}
         onImportGltfFile={(file) => handleImportGltfAt(file)}
         importFeedback={importFeedback}
+        forceCollapseSignal={collapseLibrarySig}
+        onOpenMobile={() => {
+          setCollapseInspectorSig((n) => n + 1);
+          setCollapseControlsSig((n) => n + 1);
+        }}
       />
 
       <InspectorOutlinerPanel
@@ -639,12 +651,22 @@ export default function App() {
         onClearScatterId={handleClearScatterId}
         onUndo={handleUndo}
         onRedo={handleRedo}
+        forceCollapseSignal={collapseInspectorSig}
+        onOpenMobile={() => {
+          setCollapseLibrarySig((n) => n + 1);
+          setCollapseControlsSig((n) => n + 1);
+        }}
       />
 
       <GardenControls
         settings={settings}
         onChange={setSettings}
         onResetCamera={handleResetCamera}
+        forceCollapseSignal={collapseControlsSig}
+        onExpandMobile={() => {
+          setCollapseLibrarySig((n) => n + 1);
+          setCollapseInspectorSig((n) => n + 1);
+        }}
       />
     </main>
   );

@@ -33,6 +33,8 @@ interface LibraryPanelProps {
   onImportJsonFile: (file: File) => void;
   onImportGltfFile: (file: File) => void;
   importFeedback: string | null;
+  forceCollapseSignal?: number;
+  onOpenMobile?: () => void;
 }
 
 const PLACEMENT_LABEL_VI: Record<CatalogEntry['placement'], string> = {
@@ -60,6 +62,8 @@ export function LibraryPanel({
   onImportJsonFile,
   onImportGltfFile,
   importFeedback,
+  forceCollapseSignal,
+  onOpenMobile,
 }: LibraryPanelProps) {
   const [open, setOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 900 : true,
@@ -67,6 +71,22 @@ export function LibraryPanel({
   const [category, setCategory] = useState<CatalogCategory>('all');
   const [query, setQuery] = useState('');
   const [inspectedId, setInspectedId] = useState<string>(catalog[0]?.id ?? '');
+
+  useEffect(() => {
+    if (forceCollapseSignal && window.innerWidth < 768) {
+      setOpen(false);
+    }
+  }, [forceCollapseSignal]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 900) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const gltfInputRef = useRef<HTMLInputElement>(null);
@@ -105,13 +125,16 @@ export function LibraryPanel({
 
   if (!open) {
     return (
-      <div className="fixed top-20 left-4 z-20">
+      <div className="fixed top-[68px] sm:top-20 left-3 sm:left-4 z-20">
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setOpen(true);
+            if (window.innerWidth < 768) onOpenMobile?.();
+          }}
           aria-expanded="false"
           aria-label="Mở thư viện đồ vật"
-          className="inline-flex items-center gap-2 rounded-xl border border-[#e7dcc7]/22 bg-[#161813]/92 px-3.5 py-2.5 text-xs font-medium text-[#f3efe6] shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:bg-[#1f231b] transition-colors focus-visible:outline-2 focus-visible:outline-[#d4b475]"
+          className="inline-flex items-center gap-2 rounded-xl border border-[#e7dcc7]/22 bg-[#161813]/92 px-3.5 py-2 text-xs font-medium text-[#f3efe6] shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:bg-[#1f231b] transition-colors focus-visible:outline-2 focus-visible:outline-[#d4b475]"
         >
           <Layers className="w-4 h-4 text-[#d4b475]" aria-hidden="true" />
           <span>Thư viện ({catalog.length})</span>
@@ -124,7 +147,7 @@ export function LibraryPanel({
   return (
     <aside
       aria-label="Thư viện đồ vật sân vườn"
-      className="fixed top-20 left-3 sm:left-4 z-20 w-[min(328px,calc(100vw-24px))] max-h-[calc(100vh-150px)] sm:max-h-[calc(100vh-195px)] flex flex-col rounded-xl border border-[#e7dcc7]/20 bg-[#161813]/94 text-[#f3efe6] shadow-[0_14px_40px_rgba(0,0,0,0.52)] overflow-hidden"
+      className="fixed top-[68px] sm:top-20 left-3 sm:left-4 z-20 w-[min(328px,calc(100vw-24px))] max-h-[calc(100vh-132px)] sm:max-h-[calc(100vh-195px)] flex flex-col rounded-xl border border-[#e7dcc7]/20 bg-[#161813]/94 text-[#f3efe6] shadow-[0_14px_40px_rgba(0,0,0,0.52)] overflow-hidden"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#e7dcc7]/12">
@@ -243,7 +266,7 @@ export function LibraryPanel({
                         : 'border-[#e7dcc7]/12 bg-[#121410]/75 hover:border-[#e7dcc7]/30 hover:bg-[#1a1d17]'
                   }`}
                 >
-                  <div className="w-full aspect-square rounded-md bg-[#0d0f0c]/85 mb-1.5 overflow-hidden flex items-center justify-center">
+                  <div className="w-full aspect-square rounded-md bg-[#161a14] mb-1.5 overflow-hidden flex items-center justify-center">
                     {thumb ? (
                       <img
                         src={thumb}

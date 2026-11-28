@@ -8,10 +8,6 @@ import type {
   PlacedObjectRecord,
   ScatterPoint,
 } from './catalogTypes';
-import {
-  createFernClumpGeometryForLibrary,
-  createFernScatterMaterial,
-} from './proceduralBuilders';
 
 interface ActiveObjectInstance {
   uid: string;
@@ -114,8 +110,15 @@ export class UserLibrarySceneManager {
 
   private instances = new Map<string, ActiveObjectInstance>();
   private scatterMeshes = new Map<string, THREE.InstancedMesh>();
-  private scatterSharedGeom: THREE.BufferGeometry;
-  private scatterSharedMat: THREE.MeshStandardMaterial;
+  private scatterTemplates = new Map<
+    string,
+    {
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material;
+      baseColor: THREE.Color;
+      dispose: () => void;
+    }
+  >();
 
   private selectionBox: THREE.BoxHelper | null = null;
   private selectionBaseRing: THREE.Mesh;
@@ -176,8 +179,6 @@ export class UserLibrarySceneManager {
     this.selectionBaseRing.visible = false;
 
     this.humanRefGroup = createHumanReferenceSilhouette();
-    this.scatterSharedGeom = createFernClumpGeometryForLibrary(0);
-    this.scatterSharedMat = createFernScatterMaterial(textures);
 
     this.root.add(
       this.placedRoot,
@@ -187,6 +188,66 @@ export class UserLibrarySceneManager {
       this.selectionBaseRing,
       this.humanRefGroup,
     );
+  }
+
+  private getOrCreateScatterTemplate(entry: CatalogEntry) {
+    const existing = this.scatterTemplates.get(entry.id);
+    if (existing) return existing;
+
+    const sample = entry.build(mulberry32(7001 + entry.id.length * 31), {
+      variant: 0,
+      seed: 7001,
+      aging: 0.25,
+    });
+    let firstMesh: THREE.Mesh | null = null;
+    sample.traverse((obj) => {
+      if (!firstMesh && obj instanceof THREE.Mesh) {
+        firstMesh = obj;
+      }
+    });
+
+    if (!firstMesh) {
+      const fallbackGeom = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+      const fallbackMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+      const tpl = {
+        geometry: fallbackGeom,
+        material: fallbackMat,
+        baseColor: new THREE.Color(0x88aa66),
+        dispose: () => {
+          fallbackGeom.dispose();
+          fallbackMat.dispose();
+        },
+      };
+      this.scatterTemplates.set(entry.id, tpl);
+      return tpl;
+    }
+
+    const mesh = firstMesh as THREE.Mesh;
+    const geometry = mesh.geometry.clone();
+    const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const material = rawMat.clone();
+    const baseColor = new THREE.Color(0xffffff);
+    if (material instanceof THREE.MeshStandardMaterial) {
+      baseColor.copy(material.color);
+      // InstancedMesh multiplies material.color * instanceColor, so neutralize material.color
+      material.color.setHex(0xffffff);
+    }
+
+    if (typeof sample.userData.disposeAsset === 'function') {
+      sample.userData.disposeAsset();
+    }
+
+    const tpl = {
+      geometry,
+      material,
+      baseColor,
+      dispose: () => {
+        geometry.dispose();
+        material.dispose();
+      },
+    };
+    this.scatterTemplates.set(entry.id, tpl);
+    return tpl;
   }
 
   public getPlacedObjectGroup(uid: string): THREE.Group | undefined {
@@ -357,7 +418,9 @@ export class UserLibrarySceneManager {
 
     for (const id of activeIds) {
       const pts = scatterById[id] || [];
-      if (!catalogMap.has(id)) continue;
+      const entry = catalogMap.get(id);
+      if (!entry) continue;
+      const tpl = this.getOrCreateScatterTemplate(entry);
 
       let mesh = this.scatterMeshes.get(id);
       const needed = Math.max(1, pts.length);
@@ -367,7 +430,7 @@ export class UserLibrarySceneManager {
           mesh.dispose();
         }
         const cap = Math.max(64, Math.ceil(needed * 1.5));
-        mesh = new THREE.InstancedMesh(this.scatterSharedGeom, this.scatterSharedMat, cap);
+        mesh = new THREE.InstancedMesh(tpl.geometry, tpl.material, cap);
         mesh.castShadow = false;
         mesh.receiveShadow = true;
         mesh.frustumCulled = true;
@@ -383,7 +446,7 @@ export class UserLibrarySceneManager {
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
 
-        color.setHex(0x98b566).offsetHSL(p.tint * 0.3, p.tint * 0.2, p.tint * 0.6);
+        color.copy(tpl.baseColor).offsetHSL(p.tint * 0.3, p.tint * 0.25, p.tint * 0.6);
         mesh.setColorAt(i, color);
       }
 
@@ -575,10 +638,12 @@ export class UserLibrarySceneManager {
     if (this.ghostPreviewObj && typeof this.ghostPreviewObj.userData.disposeAsset === 'function') {
       this.ghostPreviewObj.userData.disposeAsset();
     }
+    for (const tpl of this.scatterTemplates.values()) {
+      tpl.dispose();
+    }
+    this.scatterTemplates.clear();
     this.ghostMatValid.dispose();
     this.ghostMatInvalid.dispose();
-    this.scatterSharedGeom.dispose();
-    this.scatterSharedMat.dispose();
     this.selectionBox?.dispose();
     this.selectionBaseRing.geometry.dispose();
     (this.selectionBaseRing.material as THREE.Material).dispose();
