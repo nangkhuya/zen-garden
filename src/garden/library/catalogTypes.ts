@@ -3,6 +3,10 @@ import type * as THREE from 'three';
 export type CatalogCategory =
   | 'all'
   | 'lanterns-stone'
+  | 'stones-gravel'
+  | 'karesansui'
+  | 'water'
+  | 'bridges'
   | 'furniture'
   | 'foliage'
   | 'custom';

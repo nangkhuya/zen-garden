@@ -237,3 +237,89 @@ test('placement engine pushes objects clear of actual tall lantern and right sak
   assert.equal(nearSakura.pushed, true);
   assert.ok(Math.hypot(nearSakura.x - 4.15, nearSakura.z + 1.15) >= 0.78);
 });
+
+test('new categories (stones-gravel, karesansui, water, bridges) filter and search accurately', () => {
+  const extended: CatalogEntry[] = [
+    ...MOCK_CATALOG,
+    {
+      id: 'sanzon-seki',
+      name: { vi: 'Tam tôn thạch Sanzon-seki', ja: '三尊石', romaji: 'Sanzon-seki' },
+      category: 'stones-gravel',
+      tags: ['sanzon', 'tam tôn thạch'],
+      desc_vi: 'Bộ ba tảng đá kinh điển',
+      realSize: { w: 2.1, d: 1.65, h: 1.28 },
+      scaleRange: [0.65, 1.45],
+      placement: 'ground',
+      footprint: { type: 'box', w: 2.1, d: 1.6 },
+      variants: 3,
+      aging: true,
+      sacred: true,
+      light: null,
+      tris: 'L',
+      heavyStone: true,
+      build: () => new THREE.Group(),
+    },
+    {
+      id: 'raked-gravel-patch',
+      name: { vi: 'Thảm sỏi cào Karesansui', ja: '枯山水砂紋', romaji: 'Karesansui samon' },
+      category: 'karesansui',
+      tags: ['karesansui', 'vườn khô', 'sỏi cào'],
+      desc_vi: 'Khoảnh sỏi trắng cào vân',
+      realSize: { w: 2.55, d: 2.35, h: 0.24 },
+      scaleRange: [0.6, 1.8],
+      placement: 'ground',
+      footprint: { type: 'circle', radius: 1.25 },
+      variants: 3,
+      aging: true,
+      sacred: false,
+      light: null,
+      tris: 'M',
+      build: () => new THREE.Group(),
+    },
+    {
+      id: 'shishi-odoshi',
+      name: { vi: 'Ống tre Shishi-odoshi', ja: '鹿威し', romaji: 'Shishi-odoshi' },
+      category: 'water',
+      tags: ['shishi-odoshi', 'ống tre', 'nước chảy'],
+      desc_vi: 'Ống tre hứng nước gõ nhịp',
+      realSize: { w: 0.56, d: 0.68, h: 0.68 },
+      scaleRange: [0.75, 1.35],
+      placement: 'ground',
+      footprint: { type: 'circle', radius: 0.36 },
+      variants: 3,
+      aging: true,
+      sacred: false,
+      light: null,
+      tris: 'M',
+      build: () => new THREE.Group(),
+    },
+    {
+      id: 'taiko-bashi',
+      name: { vi: 'Cầu vòm gỗ Taiko-bashi', ja: '太鼓橋', romaji: 'Taiko-bashi' },
+      category: 'bridges',
+      tags: ['cầu vòm', 'taiko-bashi', 'nhịp 2-5m'],
+      desc_vi: 'Cầu gỗ dáng trống vòm cong',
+      realSize: { w: 1.12, d: 3.2, h: 1.05 },
+      scaleRange: [0.625, 1.5625],
+      placement: 'groundOrWater',
+      footprint: { type: 'box', w: 1.14, d: 3.2 },
+      variants: 3,
+      aging: true,
+      sacred: false,
+      light: null,
+      tris: 'M',
+      build: () => new THREE.Group(),
+    },
+  ];
+
+  assert.equal(filterCatalogEntries(extended, 'stones-gravel', '').length, 1);
+  assert.equal(filterCatalogEntries(extended, 'karesansui', 'vuon kho').length, 1);
+  assert.equal(filterCatalogEntries(extended, 'water', '鹿威し').length, 1);
+  assert.equal(filterCatalogEntries(extended, 'bridges', 'taiko').length, 1);
+
+  const taiko = extended.find((e) => e.id === 'taiko-bashi')!;
+  assert.equal(checkPlacementSurfaceValid(taiko.placement, 'water', 1.55, 3.65), true);
+  assert.ok(taiko.realSize.d * taiko.scaleRange[0] <= 2.01);
+  assert.ok(taiko.realSize.d * taiko.scaleRange[1] >= 4.99);
+});
+

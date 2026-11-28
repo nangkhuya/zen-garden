@@ -54,11 +54,17 @@ export function applyNaturalAgingShader(
   mat: THREE.MeshStandardMaterial,
   textures: ProceduralTexturePack,
   agingUniform: { value: number },
-  options?: { mossBias?: number; dampHeight?: number; mossColorHex?: number },
+  options?: {
+    mossBias?: number;
+    dampHeight?: number;
+    mossColorHex?: number;
+    waterlineWetBand?: boolean;
+  },
 ): void {
   const mossBias = options?.mossBias ?? 1.0;
   const dampHeight = options?.dampHeight ?? 0.35;
   const mossTint = new THREE.Color(options?.mossColorHex ?? 0x4f6d2c);
+  const hasWaterlineWet = options?.waterlineWetBand ? 1.0 : 0.0;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uAging = agingUniform;
@@ -117,18 +123,27 @@ export function applyNaturalAgingShader(
         vec3 mossSample = texture2D(uMossTex, vLibWorldPos.xz * 1.45).rgb * (0.75 + uMossTint * 0.65);
         float mossMix = clamp((topMoss * ${mossBias.toFixed(2)} + baseDamp * 0.45) * (0.15 + agingK * 0.95), 0.0, 0.90);
         diffuseColor.rgb *= 1.0 - baseDamp * 0.24;
-        diffuseColor.rgb = mix(diffuseColor.rgb, mossSample, mossMix);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, mossSample, mossMix);
+
+        // Darker glossy wet band near pond waterline (world Y <= ~0.16)
+        float waterlineWet = ${hasWaterlineWet.toFixed(1)} * (1.0 - smoothstep(-0.04, 0.16, vLibWorldPos.y));
+        diffuseColor.rgb *= mix(1.0, 0.44, waterlineWet);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         float rVar = sin(vLibWorldPos.x * 16.0 + vLibWorldPos.z * 14.0) * 0.07;
-        roughnessFactor = clamp(roughnessFactor + rVar + clamp(uAging, 0.0, 1.0) * 0.06, 0.25, 0.98);`,
+        float wWetR = ${hasWaterlineWet.toFixed(1)} * (1.0 - smoothstep(-0.04, 0.16, vLibWorldPos.y));
+        roughnessFactor = mix(
+          clamp(roughnessFactor + rVar + clamp(uAging, 0.0, 1.0) * 0.06, 0.25, 0.98),
+          0.26,
+          wWetR * 0.85
+        );`,
       );
   };
 }
 
-function displaceStoneGeometry(
+export function displaceStoneGeometry(
   raw: THREE.BufferGeometry,
   seed: number,
   amp: number,
@@ -171,7 +186,7 @@ function getHaloTexture(): THREE.CanvasTexture {
   return sharedHaloTex;
 }
 
-function attachGroupLifecycle(
+export function attachGroupLifecycle(
   group: THREE.Group,
   agingUniform: { value: number },
   disposables: Array<{ dispose: () => void }>,
@@ -442,16 +457,16 @@ export function buildMossyBoulder(
   params: ObjectBuildParams,
   textures: ProceduralTexturePack,
 ): THREE.Group {
-  const variant = Math.max(0, Math.min(3, Math.floor(params.variant || 0)));
+  const variant = Math.max(0, Math.min(5, Math.floor(params.variant || 0)));
   const cacheKey = `mossy-boulder:v${variant}`;
 
   const { geometries, release } = acquireVariantGeometries(cacheKey, () => {
     const vSeed = 310 + variant * 51.7;
     const raw = new THREE.IcosahedronGeometry(0.42, 3);
     const pos = raw.attributes.position;
-    const sx = variant === 0 ? 1.24 : variant === 1 ? 0.96 : variant === 2 ? 1.15 : 1.05;
-    const sy = variant === 0 ? 0.74 : variant === 1 ? 0.92 : variant === 2 ? 0.65 : 0.82;
-    const sz = variant === 0 ? 0.92 : variant === 1 ? 1.18 : variant === 2 ? 0.98 : 0.88;
+    const sx = [1.24, 0.96, 1.15, 1.05, 1.32, 0.88][variant];
+    const sy = [0.74, 0.92, 0.65, 0.82, 0.58, 1.04][variant];
+    const sz = [0.92, 1.18, 0.98, 0.88, 1.06, 0.94][variant];
 
     for (let i = 0; i < pos.count; i++) {
       let x = pos.getX(i) * sx;
@@ -459,7 +474,7 @@ export function buildMossyBoulder(
       let z = pos.getZ(i) * sz;
       const n1 = fbm3D(x * 2.4 + vSeed, y * 2.4 - vSeed * 0.3, z * 2.4 + vSeed * 0.5, 4);
       const ridge = Math.abs(fbm3D(x * 4.2 - vSeed, y * 4.2, z * 4.2 + vSeed, 2));
-      const disp = 1 + n1 * 0.32 - ridge * 0.1;
+      const disp = 1 + n1 * 0.34 - ridge * 0.12;
       x *= disp;
       y *= disp;
       z *= disp;
@@ -478,9 +493,12 @@ export function buildMossyBoulder(
 
   const group = new THREE.Group();
   const agingUniform = { value: params.aging };
-  const col = new THREE.Color(
-    variant === 1 ? 0x5c5b53 : variant === 2 ? 0x6b675d : 0x64625a,
-  ).offsetHSL(0, 0, seededRange(rng, -0.05, 0.05));
+  const palette = [0x64625a, 0x5c5b53, 0x6b675d, 0x545958, 0x716a5e, 0x4e524e];
+  const col = new THREE.Color(palette[variant]).offsetHSL(
+    0,
+    0,
+    seededRange(rng, -0.05, 0.05),
+  );
 
   const mat = new THREE.MeshStandardMaterial({
     color: col,
@@ -491,7 +509,11 @@ export function buildMossyBoulder(
     metalness: 0.03,
     envMapIntensity: 0.18,
   });
-  applyNaturalAgingShader(mat, textures, agingUniform, { mossBias: 1.25, dampHeight: 0.25 });
+  applyNaturalAgingShader(mat, textures, agingUniform, {
+    mossBias: 1.25,
+    dampHeight: 0.25,
+    waterlineWetBand: true,
+  });
 
   const mesh = new THREE.Mesh(geometries[0], mat);
   mesh.scale.set(
