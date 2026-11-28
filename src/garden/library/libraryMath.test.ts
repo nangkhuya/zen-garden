@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import type { CatalogEntry, PlacedObjectRecord } from './catalogTypes';
+import {
+  createHistoryState,
+  deserializeGardenLibrary,
+  estimateTriangleBudget,
+  pushHistorySnapshot,
+  redoHistory,
+  serializeGardenLibrary,
+  undoHistory,
+} from './historyStack';
+import {
+  checkPlacementSurfaceValid,
+  eraseScatterPointsInRadius,
+  filterCatalogEntries,
+  generateScatterBrushSamples,
+  resolvePlacementTransform,
+  snapAngleRad,
+  snapValue,
+} from './placementMath';
+
+const MOCK_CATALOG: CatalogEntry[] = [
+  {
+    id: 'kasuga-toro',
+    name: { vi: 'Đèn đá Kasuga', ja: '春日灯籠', romaji: 'Kasuga-dōrō' },
+    category: 'lanterns-stone',
+    tags: ['đèn đá', 'kasuga'],
+    desc_vi: 'Đèn đá truyền thống',
+    realSize: { w: 0.68, d: 0.68, h: 1.78 },
+    scaleRange: [0.65, 1.45],
+    placement: 'ground',
+    footprint: { type: 'circle', radius: 0.36 },
+    variants: 3,
+    aging: true,
+    sacred: false,
+    light: { color: 0xff9f40, intensity: 1.8, distance: 6.5, flicker: true },
+    tris: 'M',
+    heavyStone: true,
+    estimatedTris: 1450,
+    build: () => new THREE.Group(),
+  },
+  {
+    id: 'mossy-boulder',
+    name: { vi: 'Đá tảng phủ rêu', ja: '景石', romaji: 'Keiseki' },
+    category: 'lanterns-stone',
+    tags: ['đá tảng', 'rêu'],
+    desc_vi: 'Đá tảng tự nhiên',
+    realSize: { w: 0.95, d: 0.78, h: 0.56 },
+    scaleRange: [0.45, 2.2],
+    placement: 'groundOrWater',
+    footprint: { type: 'circle', radius: 0.46 },
+    variants: 4,
+    aging: true,
+    sacred: false,
+    light: null,
+    tris: 'M',
+    heavyStone: true,
+    estimatedTris: 1280,
+    build: () => new THREE.Group(),
+  },
+  {
+    id: 'garden-fern',
+    name: { vi: 'Bụi dương xỉ', ja: '羊歯', romaji: 'Shida' },
+    category: 'foliage',
+    tags: ['dương xỉ', 'shida'],
+    desc_vi: 'Cụm dương xỉ',
+    realSize: { w: 0.55, d: 0.55, h: 0.36 },
+    scaleRange: [0.6, 1.5],
+    placement: 'scatter',
+    footprint: { type: 'circle', radius: 0.26 },
+    variants: 3,
+    aging: false,
+    sacred: false,
+    light: null,
+    tris: 'S',
+    estimatedTris: 220,
+    build: () => new THREE.Group(),
+  },
+];
+
+const MOCK_MAP = new Map(MOCK_CATALOG.map((e) => [e.id, e]));
+
+test('catalog search matches Vietnamese (accent-insensitive), Japanese kanji, romaji, and tags', () => {
+  assert.equal(filterCatalogEntries(MOCK_CATALOG, 'all', 'den da').length, 1);
+  assert.equal(filterCatalogEntries(MOCK_CATALOG, 'all', '春日灯籠').length, 1);
+  assert.equal(filterCatalogEntries(MOCK_CATALOG, 'all', 'keiseki').length, 1);
+  assert.equal(filterCatalogEntries(MOCK_CATALOG, 'foliage', 'shida').length, 1);
+  assert.equal(filterCatalogEntries(MOCK_CATALOG, 'furniture', 'kasuga').length, 0);
+});
+
+test('grid snap (0.1m) and angle snap (15deg) round accurately', () => {
+  assert.ok(Math.abs(snapValue(1.24, 0.1) - 1.2) < 1e-6);
+  assert.ok(Math.abs(snapValue(-0.77, 0.1) - -0.8) < 1e-6);
+  const snapped = snapAngleRad((22 * Math.PI) / 180, 15);
+  assert.ok(Math.abs(snapped - (15 * Math.PI) / 180) < 1e-6);
+});
+
+test('placement rejects pond water for ground-only lantern and allows groundOrWater boulder', () => {
+  // (1.55, 3.65) is inside main pond basin
+  assert.equal(checkPlacementSurfaceValid('ground', 'water', 1.55, 3.65), false);
+  assert.equal(checkPlacementSurfaceValid('groundOrWater', 'water', 1.55, 3.65), true);
+  // (-2.5, 5.5) is dry bank/gravel court
+  assert.equal(checkPlacementSurfaceValid('ground', 'ground', -2.5, 5.5), true);
+});
+
+test('placement engine pushes overlapping objects apart and sinks heavy stones slightly', () => {
+  const existing: PlacedObjectRecord[] = [
+    {
+      uid: 'u1',
+      id: 'kasuga-toro',
+      variant: 0,
+      seed: 101,
+      pos: [0.3, 0.25, 5.3],
+      rotY: 0,
+      scale: 1,
+      aging: 0.3,
+    },
+  ];
+  const solved = resolvePlacementTransform({
+    entry: MOCK_CATALOG[1],
+    x: 0.31,
+    z: 5.3,
+    hitSurface: 'ground',
+    scale: 1,
+    rotY: 0,
+    existingObjects: existing,
+    catalogMap: MOCK_MAP,
+  });
+  assert.equal(solved.pushed, true);
+  assert.ok(Math.hypot(solved.x - 0.3, solved.z - 5.3) > 0.45);
+});
+
+test('scatter brush creates organic Poisson-spaced samples and supports radius eraser', () => {
+  const samples = generateScatterBrushSamples({
+    centerX: -3.5,
+    centerZ: -2.0,
+    radius: 1.5,
+    density: 4,
+    seed: 5511,
+    minSpacing: 0.28,
+    existingPoints: [],
+  });
+  assert.ok(samples.length > 4);
+  for (let i = 0; i < samples.length; i++) {
+    for (let j = i + 1; j < samples.length; j++) {
+      const d = Math.hypot(samples[i].x - samples[j].x, samples[i].z - samples[j].z);
+      assert.ok(d >= 0.279, `Expected spacing >= 0.28, got ${d}`);
+    }
+  }
+  const afterErase = eraseScatterPointsInRadius(samples, -3.5, -2.0, 2.0);
+  assert.equal(afterErase.length, 0);
+});
+
+test('50-step undo/redo history stack and JSON v1 serialization round-trip', () => {
+  let hist = createHistoryState(50);
+  for (let i = 0; i < 55; i++) {
+    hist = pushHistorySnapshot(hist, {
+      objects: [
+        {
+          uid: `u${i}`,
+          id: 'tobi-ishi',
+          variant: 0,
+          seed: i,
+          pos: [i * 0.2, 0.2, 5.0],
+          rotY: 0,
+          scale: 1,
+          aging: 0.2,
+        },
+      ],
+      scatterById: {},
+      selectedUid: `u${i}`,
+    });
+  }
+  assert.equal(hist.past.length, 50);
+
+  const cur = { objects: [], scatterById: {}, selectedUid: null };
+  const undone = undoHistory(hist, cur);
+  assert.ok(undone.snapshot);
+  assert.equal(undone.snapshot.objects[0].seed, 54);
+
+  const redone = redoHistory(undone.history, undone.snapshot);
+  assert.ok(redone.snapshot);
+  assert.equal(redone.snapshot.objects.length, 0);
+
+  const json = serializeGardenLibrary(undone.snapshot.objects, {
+    'garden-fern': [{ x: -3.2, y: 0.2, z: -2.1, rotY: 1.1, scale: 1.0, tint: 0.02 }],
+  });
+  assert.equal(json.version, 1);
+  const parsed = deserializeGardenLibrary(json);
+  assert.equal(parsed.objects.length, 1);
+  assert.equal(parsed.scatterById['garden-fern'].length, 1);
+});
+
+test('triangle budget estimator flags overBudget when exceeding quality threshold', () => {
+  const many: PlacedObjectRecord[] = Array.from({ length: 35 }, (_, i) => ({
+    uid: `k${i}`,
+    id: 'kasuga-toro',
+    variant: 0,
+    seed: i,
+    pos: [i, 0, 0],
+    rotY: 0,
+    scale: 1,
+    aging: 0.3,
+  }));
+  const lowBudget = estimateTriangleBudget(many, {}, MOCK_MAP, 'low');
+  assert.equal(lowBudget.overBudget, true);
+  const highBudget = estimateTriangleBudget(many, {}, MOCK_MAP, 'high');
+  assert.equal(highBudget.overBudget, false);
+});
